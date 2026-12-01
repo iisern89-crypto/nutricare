@@ -4,14 +4,14 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#0ea5e9">
-  <meta name="apple-mobile-web-app-title" content="NutriCare">
+  <meta name="apple-mobile-web-app-title" content="Phoenix-ICU">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
   <link rel="icon" type="image/png" sizes="32x32" href="favicon.png">
   <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
   <link rel="manifest" href="manifest.json">
-  <title>NutriCare · UCI → Planta</title>
+  <title>Phoenix-ICU · UCI → Planta</title>
   <link rel="stylesheet" href="css/styles.css">
 </head>
 <body>
@@ -20,17 +20,20 @@
   <header class="app-header">
     <div class="header-inner">
       <div class="brand">
-        <div class="brand-logo"><img src="favicon.svg" alt="NutriCare" style="width:100%;height:100%;border-radius:8px;display:block;"></div>
+        <div class="brand-logo"><img src="favicon.svg" alt="Phoenix-ICU" style="width:100%;height:100%;border-radius:8px;display:block;"></div>
         <div class="brand-title">
           <h1>
-            NutriCare
+            Phoenix-ICU
             <span class="brand-tag">UCI → Planta</span>
             <span id="offline-status-pill" class="brand-tag" style="display:none; background:#f59e0b; color:#fff;">📴 Offline</span>
           </h1>
-          <div class="brand-subtitle">Suport Nutricional i Metabòlic Pas a Pas</div>
+          <div class="brand-subtitle">Suport Nutricional i Validació Clínica</div>
         </div>
       </div>
       <div class="header-actions no-print">
+        <button type="button" class="btn btn-sm btn-outline header-btn" id="btn-open-study-modal" style="background:rgba(20,184,166,0.28); border-color:#5eead4;">
+          🧪 <span class="btn-text">Estudi</span>
+        </button>
         <a href="foto-agent.html" class="btn btn-sm btn-outline header-btn" style="text-decoration:none;">
           🤖 <span class="btn-text">Foto-IA</span>
         </a>
@@ -1477,7 +1480,9 @@
           <h2 id="screen-10-title">📊 Balanç i Nota SAP</h2>
         </div>
         <div style="display:flex; gap:6px; flex-wrap:wrap;">
-          <button type="button" class="btn btn-sm btn-outline" id="btn-export-redcap-csv">📊 Exportar REDCap</button>
+          <button type="button" class="btn btn-sm btn-outline" id="btn-open-study-from-10">🧪 Variables Estudi</button>
+          <button type="button" class="btn btn-sm btn-outline" id="btn-export-excel-10" style="border-color:#0d9488; color:#0f766e; font-weight:800;">📗 Excel Estudi (.xlsx)</button>
+          <button type="button" class="btn btn-sm btn-outline" id="btn-export-redcap-csv">📊 CSV REDCap</button>
           <button type="button" class="btn btn-sm btn-primary" id="btn-copy-note">📋 Copiar Nota SAP</button>
         </div>
       </div>
@@ -1622,8 +1627,54 @@
     </div>
   </div>
 
+  <!-- MODAL 3: ESTUDI PILOT PHOENIX-ICU (128 VARIABLES -> EXCEL .XLSX & REDCap) -->
+  <div class="modal-backdrop" id="modal-phoenix-study">
+    <div class="modal-window">
+      <div class="modal-header">
+        <div>
+          <h3 style="font-size:15px;">🧪 Estudi Pilot PHOENIX-ICU · Registre de Variables</h3>
+          <div id="study-modal-patient-sub" style="font-size:11px; color:#99f6e4; margin-top:2px;">Pacient actiu · Bolcat directe a Excel (.xlsx)</div>
+        </div>
+        <button type="button" class="btn btn-sm modal-close-btn" id="btn-close-study-modal" data-close-modal="modal-phoenix-study">✕ Tancar</button>
+      </div>
+
+      <div style="padding:10px 14px 0; background:var(--surface-alt); border-bottom:1px solid var(--border); flex-shrink:0;">
+        <div id="study-tabs-bar" style="display:flex; gap:6px; overflow-x:auto; padding-bottom:10px;">
+          <button type="button" class="btn btn-sm btn-primary study-tab-btn" data-study-tab="f1">1. Basals i Gravetat</button>
+          <button type="button" class="btn btn-sm btn-outline study-tab-btn" data-study-tab="bia">2. BIA (Ingrés / Planta)</button>
+          <button type="button" class="btn btn-sm btn-outline study-tab-btn" data-study-tab="f34">3. Alta UCI i Planta (7d)</button>
+          <button type="button" class="btn btn-sm btn-outline study-tab-btn" data-study-tab="f5">4. Desenllaços</button>
+        </div>
+      </div>
+
+      <div class="modal-body" id="study-modal-body" style="background:#f8fafc;"></div>
+
+      <div class="modal-footer" style="display:flex; flex-direction:column; gap:8px;">
+        <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px;">
+          <label style="display:inline-flex; align-items:center; gap:6px; font-size:12px; font-weight:700; color:var(--text); margin:0;">
+            <span>Àmbit exportació:</span>
+            <select id="sel-study-export-scope" class="form-control form-control-sm" style="width:auto; padding:4px 8px; font-size:12px;">
+              <option value="all">Tots els pacients registrats (Base completa)</option>
+              <option value="active">Només el pacient actiu</option>
+            </select>
+          </label>
+          <span id="study-completeness-badge" class="badge badge-info">Auto-sincronitzat amb l'App</span>
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button type="button" class="btn btn-primary" id="btn-export-study-xlsx" style="flex:2; justify-content:center; min-width:190px;">
+            📗 Descarregar Excel Estudi (.xlsx)
+          </button>
+          <button type="button" class="btn btn-outline" id="btn-export-study-redcap" style="flex:1; justify-content:center; min-width:130px;">
+            📊 CSV REDCap
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <script src="js/data.js"></script>
   <script src="js/app.js"></script>
+  <script src="js/phoenix-study.js"></script>
   <script>
     if ("serviceWorker" in navigator) {
       window.addEventListener("load", () => {
