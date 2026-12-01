@@ -63,6 +63,7 @@
       neActive: false,
       neFormulaId: "osmolite",
       neVolume24hMl: 0,
+      neActualVolume24hMl: null,
       freeWaterMl: 0,
       // Pantalla 5: Nutrició Parenteral
       npActive: false,
@@ -71,6 +72,7 @@
       npGlucoseG: 180.0,
       npSmoflipidG: 30.0,
       npTotalVolumeMl: 1290.0,
+      npActualPct: 100,
       npNa: 80,
       npK: 60,
       npCl: 70,
@@ -479,6 +481,8 @@
       diet,
       active: Boolean(day.oralActive),
       globalEatenPct: globalEatenFraction * 100,
+      prescribedKcal: day.oralActive && diet ? diet.kcal : 0,
+      prescribedProteinG: day.oralActive && diet ? diet.protein : 0,
       kcal: day.oralActive ? totalTrayKcal : 0,
       proteinG: day.oralActive ? totalTrayProt : 0,
       lipidsG: day.oralActive ? totalTrayLip : 0,
@@ -487,23 +491,43 @@
       meals: mealBreakdown
     };
 
-    // Suplements i Mòduls
-    let suppTotals = { volumeMl: 0, kcal: 0, proteinG: 0, carbsG: 0, lipidsG: 0, fiberG: 0, items: [] };
+    // Suplements i Mòduls (Pautat vs. Real ingerit)
+    let suppTotals = {
+      volumeMl: 0,
+      prescribedKcal: 0,
+      prescribedProteinG: 0,
+      prescribedUnitsTotal: 0,
+      realUnitsTotal: 0,
+      kcal: 0,
+      proteinG: 0,
+      carbsG: 0,
+      lipidsG: 0,
+      fiberG: 0,
+      items: []
+    };
     if (day.oralActive || day.neActive) {
       (day.supplements || []).forEach((s) => {
         const prod = window.HUMT_DATA.supplementsAndModules.find((p) => p.id === s.id);
-        const units = Number(s.units) || 0;
-        if (prod && units > 0) {
+        const prescribedUnits = Number(s.units) || 0;
+        const realUnits = s.realUnits !== undefined && s.realUnits !== null ? Number(s.realUnits) : prescribedUnits;
+        if (prod && (prescribedUnits > 0 || realUnits > 0)) {
           const it = {
             product: prod,
-            units,
-            volumeMl: (prod.unitVolumeMl || 0) * units,
-            kcal: prod.perUnit.kcal * units,
-            proteinG: prod.perUnit.protein * units,
-            carbsG: prod.perUnit.carbs * units,
-            lipidsG: prod.perUnit.lipids * units,
-            fiberG: prod.perUnit.fiber * units
+            units: prescribedUnits,
+            realUnits,
+            volumeMl: (prod.unitVolumeMl || 0) * realUnits,
+            prescribedKcal: prod.perUnit.kcal * prescribedUnits,
+            prescribedProteinG: prod.perUnit.protein * prescribedUnits,
+            kcal: prod.perUnit.kcal * realUnits,
+            proteinG: prod.perUnit.protein * realUnits,
+            carbsG: prod.perUnit.carbs * realUnits,
+            lipidsG: prod.perUnit.lipids * realUnits,
+            fiberG: prod.perUnit.fiber * realUnits
           };
+          suppTotals.prescribedUnitsTotal += prescribedUnits;
+          suppTotals.realUnitsTotal += realUnits;
+          suppTotals.prescribedKcal += it.prescribedKcal;
+          suppTotals.prescribedProteinG += it.prescribedProteinG;
           suppTotals.volumeMl += it.volumeMl;
           suppTotals.kcal += it.kcal;
           suppTotals.proteinG += it.proteinG;
@@ -515,27 +539,42 @@
       });
     }
 
-    // Nutrició Enteral (NE)
+    // Nutrició Enteral (NE: Pautat vs. Entrada REAL administrada 24h)
     const formula = window.HUMT_DATA.enteralFormulas.find((f) => f.id === day.neFormulaId) || window.HUMT_DATA.enteralFormulas[0];
-    const neVol = day.neActive ? Number(day.neVolume24hMl) || 0 : 0;
+    const nePrescribedVol = day.neActive ? Number(day.neVolume24hMl) || 0 : 0;
+    const neActualVol = day.neActive
+      ? day.neActualVolume24hMl !== null && day.neActualVolume24hMl !== undefined
+        ? Math.max(0, Number(day.neActualVolume24hMl) || 0)
+        : nePrescribedVol
+      : 0;
     const freeWaterVol = day.neActive ? Number(day.freeWaterMl) || 0 : 0;
+    const neDeliveryPct = nePrescribedVol > 0 ? (neActualVol / nePrescribedVol) * 100 : day.neActive ? 100 : 0;
 
     const ne = {
       active: Boolean(day.neActive),
       formula,
-      formulaVolumeMl: neVol,
-      totalVolumeMl: neVol + freeWaterVol,
-      kcal: formula ? (formula.per100ml.kcal * neVol) / 100 : 0,
-      proteinG: formula ? (formula.per100ml.protein * neVol) / 100 : 0,
-      carbsG: formula ? (formula.per100ml.carbs * neVol) / 100 : 0,
-      lipidsG: formula ? (formula.per100ml.lipids * neVol) / 100 : 0,
-      fiberG: formula ? (formula.per100ml.fiber * neVol) / 100 : 0,
-      rateMlHr24: neVol / 24
+      prescribedVolumeMl: nePrescribedVol,
+      prescribedKcal: formula ? (formula.per100ml.kcal * nePrescribedVol) / 100 : 0,
+      prescribedProteinG: formula ? (formula.per100ml.protein * nePrescribedVol) / 100 : 0,
+      formulaVolumeMl: neActualVol,
+      totalVolumeMl: neActualVol + freeWaterVol,
+      kcal: formula ? (formula.per100ml.kcal * neActualVol) / 100 : 0,
+      proteinG: formula ? (formula.per100ml.protein * neActualVol) / 100 : 0,
+      carbsG: formula ? (formula.per100ml.carbs * neActualVol) / 100 : 0,
+      lipidsG: formula ? (formula.per100ml.lipids * neActualVol) / 100 : 0,
+      fiberG: formula ? (formula.per100ml.fiber * neActualVol) / 100 : 0,
+      rateMlHr24: nePrescribedVol / 24,
+      actualRateMlHr24: neActualVol / 24,
+      deliveryPct: neDeliveryPct
     };
 
-    // Nutrició Parenteral (NP)
+    // Nutrició Parenteral (NP: Pautat vs. Entrada REAL infosa 24h)
     let np = {
       active: Boolean(day.npActive),
+      actualPct: 100,
+      prescribedVolumeMl: 0,
+      prescribedKcal: 0,
+      prescribedProteinG: 0,
       volumeMl: 0,
       kcal: 0,
       nonProteinKcal: 0,
@@ -547,9 +586,18 @@
       nonProtKcalPerGNitrogen: 0
     };
     if (day.npActive) {
-      const protG = Number(day.npAminovenG) || 0;
-      const glucG = Number(day.npGlucoseG) || 0;
-      const lipG = Number(day.npSmoflipidG) || 0;
+      const pVol = Number(day.npTotalVolumeMl) || 0;
+      const pProtG = Number(day.npAminovenG) || 0;
+      const pGlucG = Number(day.npGlucoseG) || 0;
+      const pLipG = Number(day.npSmoflipidG) || 0;
+      const pTotalKcal = pProtG * 4 + pGlucG * 4 + pLipG * 9;
+
+      const actualPct = day.npActualPct !== null && day.npActualPct !== undefined ? Math.max(0, Math.min(150, Number(day.npActualPct) || 0)) : 100;
+      const fReal = actualPct / 100;
+
+      const protG = pProtG * fReal;
+      const glucG = pGlucG * fReal;
+      const lipG = pLipG * fReal;
       const protKcal = protG * 4;
       const glucKcal = glucG * 4;
       const lipKcal = lipG * 9;
@@ -558,7 +606,11 @@
       const nG = protG / 6.25;
       np = {
         active: true,
-        volumeMl: Number(day.npTotalVolumeMl) || 0,
+        actualPct,
+        prescribedVolumeMl: pVol,
+        prescribedKcal: pTotalKcal,
+        prescribedProteinG: pProtG,
+        volumeMl: pVol * fReal,
         kcal: totalKcal,
         nonProteinKcal: nonProtKcal,
         proteinG: protG,
@@ -570,13 +622,21 @@
       };
     }
 
-    // Totals
+    // Pautat Total (Prescripció) vs. Totals REALS Administrats
+    const prescribedNutrKcal = oralTray.prescribedKcal + suppTotals.prescribedKcal + ne.prescribedKcal + np.prescribedKcal;
+    const prescribedTotalKcal = prescribedNutrKcal + nonNutr.kcal;
+    const prescribedTotalProteinG = oralTray.prescribedProteinG + suppTotals.prescribedProteinG + ne.prescribedProteinG + np.prescribedProteinG;
+
+    // Totals REALS
     const totalVolumeMl = nonNutr.volumeMl + suppTotals.volumeMl + ne.totalVolumeMl + np.volumeMl;
     const totalKcal = nonNutr.kcal + oralTray.kcal + suppTotals.kcal + ne.kcal + np.kcal;
     const totalProteinG = nonNutr.proteinG + oralTray.proteinG + suppTotals.proteinG + ne.proteinG + np.proteinG;
     const totalCarbsG = nonNutr.carbsG + oralTray.carbsG + suppTotals.carbsG + ne.carbsG + np.carbsG;
     const totalLipidsG = nonNutr.lipidsG + oralTray.lipidsG + suppTotals.lipidsG + ne.lipidsG + np.lipidsG;
     const totalFiberG = nonNutr.fiberG + oralTray.fiberG + suppTotals.fiberG + ne.fiberG + np.fiberG;
+
+    const realVsPrescribedKcalPct = prescribedTotalKcal > 0 ? (totalKcal / prescribedTotalKcal) * 100 : 100;
+    const deficitKcal = totalKcal - energyTargetKcal;
 
     const kcalPerKg = workWeight > 0 ? totalKcal / workWeight : 0;
     const proteinPerKg = workWeight > 0 ? totalProteinG / workWeight : 0;
@@ -922,6 +982,12 @@
       supplements: suppTotals,
       ne,
       np,
+      prescribed: {
+        nutrKcal: prescribedNutrKcal,
+        totalKcal: prescribedTotalKcal,
+        proteinG: prescribedTotalProteinG,
+        realVsPrescribedKcalPct
+      },
       totals: {
         volumeMl: totalVolumeMl,
         kcal: totalKcal,
@@ -936,7 +1002,8 @@
         glucoseOxidationRateMgKgMin,
         kcalAdequacyPct,
         proteinAdequacyPct,
-        lipidsAdequacyPct
+        lipidsAdequacyPct,
+        deficitKcal
       },
       nitrogen: {
         urea24hG,
@@ -2198,6 +2265,7 @@ Respon ÚNICAMENT amb un objecte JSON vàlid amb aquest format exacte:
       .map((s, idx) => {
         const prod = window.HUMT_DATA.supplementsAndModules.find((p) => p.id === s.id) || window.HUMT_DATA.supplementsAndModules[0];
         const units = Number(s.units) || 0;
+        const realUnits = s.realUnits !== undefined && s.realUnits !== null ? Number(s.realUnits) : units;
         return `
           <div class="supp-row">
             <select class="form-control supp-select" data-idx="${idx}">
@@ -2205,12 +2273,19 @@ Respon ÚNICAMENT amb un objecte JSON vàlid amb aquest format exacte:
                 .map((p) => `<option value="${p.id}" ${p.id === s.id ? "selected" : ""}>${p.name} (${p.perUnit.kcal} kcal · ${p.perUnit.protein}g Prot / ${p.unitLabel})</option>`)
                 .join("")}
             </select>
-            <div class="input-addon">
-              <input type="number" step="0.5" min="0" max="20" class="form-control supp-units" data-idx="${idx}" value="${units}">
-              <span class="addon-unit">${prod.unitLabel}</span>
+            <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+              <div class="input-addon" style="flex:1; min-width:95px;" title="Unitats pautades">
+                <input type="number" step="0.5" min="0" max="20" class="form-control supp-units" data-idx="${idx}" value="${units}">
+                <span class="addon-unit">paut.</span>
+              </div>
+              <div class="input-addon" style="flex:1; min-width:95px;" title="Unitats ingerides REALMENT">
+                <input type="number" step="0.5" min="0" max="20" class="form-control supp-real-units" data-idx="${idx}" value="${realUnits}">
+                <span class="addon-unit">reals</span>
+              </div>
             </div>
-            <div style="font-size:12.5px; font-weight:700; color:var(--primary-dark);">
-              +${fmt(prod.perUnit.kcal * units, 0)} kcal · +${fmt(prod.perUnit.protein * units, 1)}g Prot
+            <div style="font-size:12px; font-weight:700; color:var(--primary-dark);">
+              Real: +${fmt(prod.perUnit.kcal * realUnits, 0)} kcal · +${fmt(prod.perUnit.protein * realUnits, 1)}g P
+              ${realUnits !== units ? `<span class="badge badge-warning" style="margin-left:4px;">${units > 0 ? Math.round((realUnits / units) * 100) : 0}%</span>` : ""}
             </div>
             <button type="button" class="btn btn-sm btn-danger-outline supp-remove" data-idx="${idx}">✕</button>
           </div>
@@ -2227,7 +2302,20 @@ Respon ÚNICAMENT amb un objecte JSON vàlid amb aquest format exacte:
     });
     container.querySelectorAll(".supp-units").forEach((inp) => {
       inp.addEventListener("input", () => {
-        day.supplements[Number(inp.getAttribute("data-idx"))].units = Number(inp.value) || 0;
+        const s = day.supplements[Number(inp.getAttribute("data-idx"))];
+        const prevUnits = Number(s.units) || 0;
+        const nextUnits = Number(inp.value) || 0;
+        if (s.realUnits === undefined || s.realUnits === null || Number(s.realUnits) === prevUnits) {
+          s.realUnits = nextUnits;
+        }
+        s.units = nextUnits;
+        saveState();
+        renderAll();
+      });
+    });
+    container.querySelectorAll(".supp-real-units").forEach((inp) => {
+      inp.addEventListener("input", () => {
+        day.supplements[Number(inp.getAttribute("data-idx"))].realUnits = Number(inp.value) || 0;
         saveState();
         renderAll();
       });
@@ -2268,18 +2356,34 @@ Respon ÚNICAMENT amb un objecte JSON vàlid amb aquest format exacte:
     setVal("inp-ne-vol", day.neVolume24hMl);
     setVal("inp-ne-rate", fmt(day.neVolume24hMl / 24, 1));
     setVal("inp-free-water", day.freeWaterMl);
+    setVal("inp-ne-actual-vol", m.ne.formulaVolumeMl);
+
+    const neBadge = document.getElementById("badge-ne-real-pct");
+    if (neBadge) {
+      const pct = Math.round(m.ne.deliveryPct);
+      neBadge.className = `badge ${pct >= 80 ? "badge-success" : pct >= 50 ? "badge-warning" : "badge-danger"}`;
+      neBadge.textContent = `${pct}% del pautat`;
+    }
 
     const f = m.ne.formula;
     const details = document.getElementById("ne-formula-details");
     if (details && f) {
+      const hasGap = Math.abs(m.ne.formulaVolumeMl - m.ne.prescribedVolumeMl) >= 1;
       details.innerHTML = `
         <div style="display:flex; justify-content:space-between; flex-wrap:wrap; gap:6px;">
           <span><strong>${f.name}</strong> (${f.presentation}) · Osmolaritat: ${f.osmolarity || "-"} mOsm/L · Fibra: ${f.fiberLabel}</span>
           <span class="badge badge-info">${f.indication}</span>
         </div>
-        <div style="margin-top:6px; font-weight:800; color:var(--primary-dark);">
-          Aport NE amb ${day.neVolume24hMl} ml/24h (${fmt(m.ne.rateMlHr24, 1)} ml/h):
-          +${fmt(m.ne.kcal, 0)} kcal · +${fmt(m.ne.proteinG, 1)} g Proteïnes · +${fmt(m.ne.carbsG, 1)} g HC · +${fmt(m.ne.lipidsG, 1)} g Lípids · +${fmt(m.ne.fiberG, 1)} g Fibra
+        ${
+          hasGap
+            ? `<div style="margin-top:6px; font-size:12px; color:var(--text-muted);">
+                 📝 Pautat (${fmt(m.ne.prescribedVolumeMl, 0)} ml/24h · ${fmt(m.ne.rateMlHr24, 1)} ml/h): ${fmt(m.ne.prescribedKcal, 0)} kcal · ${fmt(m.ne.prescribedProteinG, 1)} g Prot
+               </div>`
+            : ""
+        }
+        <div style="margin-top:4px; font-weight:800; color:var(--primary-dark);">
+          ✅ Entrada REAL (${fmt(m.ne.formulaVolumeMl, 0)} ml/24h · ${fmt(m.ne.actualRateMlHr24, 1)} ml/h):
+          +${fmt(m.ne.kcal, 0)} kcal · +${fmt(m.ne.proteinG, 1)} g Prot · +${fmt(m.ne.carbsG, 1)} g HC · +${fmt(m.ne.lipidsG, 1)} g Líp · +${fmt(m.ne.fiberG, 1)} g Fibra
         </div>
       `;
     }
@@ -2312,14 +2416,24 @@ Respon ÚNICAMENT amb un objecte JSON vàlid amb aquest format exacte:
     setVal("inp-np-ca", day.npCa ?? 9);
     setVal("inp-np-vit", day.npVitaminsMl ?? 5);
     setVal("inp-np-oligo", day.npTraceElementsMl ?? 10);
+    setVal("inp-np-actual-vol", Math.round(m.np.volumeMl));
+
+    const npBadge = document.getElementById("badge-np-real-pct");
+    if (npBadge) {
+      const pct = Math.round(m.np.actualPct);
+      npBadge.className = `badge ${pct >= 80 ? "badge-success" : pct >= 50 ? "badge-warning" : "badge-danger"}`;
+      npBadge.textContent = `${pct}% de la bossa`;
+    }
 
     const npSum = document.getElementById("np-calc-summary");
     if (npSum) {
+      const hasGap = Math.round(m.np.actualPct) !== 100;
       npSum.innerHTML = `
-        Aminoven 15%: <strong>${fmt(day.npAminovenG, 1)} g (${fmt(day.npAminovenG * 4, 0)} kcal)</strong> ·
-        Glucosa: <strong>${fmt(day.npGlucoseG, 1)} g (${fmt(day.npGlucoseG * 4, 0)} kcal)</strong> ·
-        Smoflipid 20%: <strong>${fmt(day.npSmoflipidG, 1)} g (${fmt(day.npSmoflipidG * 9, 0)} kcal)</strong><br>
-        <strong style="color:var(--primary-dark);">TOTAL NP: +${fmt(m.np.kcal, 0)} kcal</strong> |
+        Aminoven 15%: <strong>${fmt(m.np.proteinG, 1)} g</strong> ·
+        Glucosa: <strong>${fmt(m.np.carbsG, 1)} g</strong> ·
+        Smoflipid 20%: <strong>${fmt(m.np.lipidsG, 1)} g</strong><br>
+        ${hasGap ? `<span style="font-size:12px; color:var(--text-muted);">📝 Bossa pautada (100%): ${fmt(m.np.prescribedKcal, 0)} kcal · ${fmt(m.np.prescribedProteinG, 1)} g Prot</span><br>` : ""}
+        <strong style="color:var(--primary-dark);">✅ TOTAL NP REAL (${Math.round(m.np.actualPct)}%): +${fmt(m.np.kcal, 0)} kcal</strong> |
         Kcal no proteiques: <strong>${fmt(m.np.nonProteinKcal, 0)} kcal</strong> |
         Ràtio Lípids/Glucosa: <strong>${fmt(m.np.lipidsToGlucoseRatio, 3)}</strong> |
         Kcal no prot / g N: <strong>${fmt(m.np.nonProtKcalPerGNitrogen, 0)}</strong>
@@ -2581,6 +2695,36 @@ Respon ÚNICAMENT amb un objecte JSON vàlid amb aquest format exacte:
     const sTitle = document.getElementById("screen-10-title") || document.getElementById("screen-9-title");
     if (sTitle) sTitle.textContent = `📊 Balanç Final · Dia ${day.dayNumber} (${day.location}) i Nota SAP`;
 
+    const pvrBanner = document.getElementById("prescribed-vs-real-banner");
+    if (pvrBanner) {
+      const defKcal = Math.round(m.totals.deficitKcal || 0);
+      const defTxt = defKcal >= 0 ? `+${fmt(defKcal, 0)} kcal` : `${fmt(defKcal, 0)} kcal`;
+      pvrBanner.innerHTML = `
+        <div class="calc-results-grid">
+          <div class="calc-stat-box">
+            <div class="stat-title">🎯 OBJECTIU 24H</div>
+            <div class="stat-num">${fmt(m.targets.energyKcal, 0)} kcal</div>
+            <div class="stat-formula">${fmt(m.targets.proteinG, 1)} g Proteïnes</div>
+          </div>
+          <div class="calc-stat-box">
+            <div class="stat-title">📝 PAUTAT (100%)</div>
+            <div class="stat-num">${fmt(m.prescribed.totalKcal, 0)} kcal</div>
+            <div class="stat-formula">${fmt(m.prescribed.proteinG, 1)} g Prot (incl. no nutr.)</div>
+          </div>
+          <div class="calc-stat-box highlight">
+            <div class="stat-title">✅ ENTRADA REAL 24H</div>
+            <div class="stat-num">${fmt(m.totals.kcal, 0)} kcal</div>
+            <div class="stat-formula">${fmt(m.totals.proteinG, 1)} g Prot · ${fmt(m.totals.kcalAdequacyPct, 0)}% obj.</div>
+          </div>
+          <div class="calc-stat-box">
+            <div class="stat-title">⚖️ BALANÇ / DÈFICIT</div>
+            <div class="stat-num" style="color:${defKcal < -300 ? "var(--danger)" : "var(--primary-dark)"};">${defTxt}</div>
+            <div class="stat-formula">Real vs Pautat: ${fmt(m.prescribed.realVsPrescribedKcalPct, 0)}%</div>
+          </div>
+        </div>
+      `;
+    }
+
     const tbody = document.getElementById("global-balance-tbody");
     if (tbody) {
       tbody.innerHTML = `
@@ -2765,26 +2909,39 @@ Respon ÚNICAMENT amb un objecte JSON vàlid amb aquest format exacte:
       );
     }
     if (m.supplements.items.length > 0) {
-      const desc = m.supplements.items.map((it) => `${it.units}x ${it.product.name}`).join(" + ");
-      lines.push(`• Suplements / Mòduls (${desc}): ${fmt(m.supplements.kcal, 0)} kcal i ${fmt(m.supplements.proteinG, 1)} g Prot`);
+      const desc = m.supplements.items
+        .map((it) => (it.realUnits !== it.units ? `${it.realUnits}/${it.units}x ${it.product.name}` : `${it.realUnits}x ${it.product.name}`))
+        .join(" + ");
+      lines.push(`• Suplements / Mòduls reals (${desc}): ${fmt(m.supplements.kcal, 0)} kcal i ${fmt(m.supplements.proteinG, 1)} g Prot`);
     }
     if (day.neActive && m.ne.formula) {
+      const neGapTxt =
+        Math.abs(m.ne.formulaVolumeMl - m.ne.prescribedVolumeMl) >= 1
+          ? `Pautat ${fmt(m.ne.prescribedVolumeMl, 0)} ml -> REAL ${fmt(m.ne.formulaVolumeMl, 0)} ml/24h (${fmt(m.ne.deliveryPct, 0)}%)`
+          : `${fmt(m.ne.formulaVolumeMl, 0)} ml/24h (${fmt(m.ne.rateMlHr24, 1)} ml/h)`;
       lines.push(
-        `• Nutrició Enteral (${m.ne.formula.name}): ${day.neVolume24hMl} ml/24h (${fmt(m.ne.rateMlHr24, 1)} ml/h) -> ${fmt(m.ne.kcal, 0)} kcal i ${fmt(m.ne.proteinG, 1)} g Prot`
+        `• Nutrició Enteral (${m.ne.formula.name}): ${neGapTxt} -> ${fmt(m.ne.kcal, 0)} kcal i ${fmt(m.ne.proteinG, 1)} g Prot`
       );
     }
     if (day.npActive) {
+      const npGapTxt =
+        Math.round(m.np.actualPct) !== 100
+          ? `Vol pautat ${fmt(m.np.prescribedVolumeMl, 0)} ml -> REAL ${fmt(m.np.volumeMl, 0)} ml (${Math.round(m.np.actualPct)}%)`
+          : `Vol ${fmt(m.np.volumeMl, 0)} ml (100%)`;
       lines.push(
-        `• Nutrició Parenteral (${day.npType}): Aminoven ${fmt(day.npAminovenG, 1)}g, Glucosa ${fmt(day.npGlucoseG, 1)}g, Smoflipid ${fmt(day.npSmoflipidG, 1)}g (Vol ${fmt(day.npTotalVolumeMl, 0)} ml) -> ${fmt(m.np.kcal, 0)} kcal i ${fmt(m.np.proteinG, 1)} g Prot`
+        `• Nutrició Parenteral (${day.npType}): Aminoven ${fmt(m.np.proteinG, 1)}g, Glucosa ${fmt(m.np.carbsG, 1)}g, Smoflipid ${fmt(m.np.lipidsG, 1)}g (${npGapTxt}) -> ${fmt(m.np.kcal, 0)} kcal i ${fmt(m.np.proteinG, 1)} g Prot`
       );
     }
     lines.push("");
-    lines.push(`BALANÇ TOTAL DEL DIA:`);
+    lines.push(`BALANÇ TOTAL REAL DEL DIA (24H):`);
     lines.push(
-      `- Energia Total: ${fmt(m.totals.kcal, 0)} kcal/24h (${fmt(m.totals.kcalPerKg, 1)} kcal/kg) -> ${fmt(m.totals.kcalAdequacyPct, 0)}% de l'objectiu`
+      `- Pautat Total (100%): ${fmt(m.prescribed.totalKcal, 0)} kcal | ${fmt(m.prescribed.proteinG, 1)} g Prot`
     );
     lines.push(
-      `- Proteïnes Totals: ${fmt(m.totals.proteinG, 1)} g/24h (${fmt(m.totals.proteinPerKg, 2)} g/kg) -> ${fmt(m.totals.proteinAdequacyPct, 0)}% de l'objectiu`
+      `- Energia REAL Administrada: ${fmt(m.totals.kcal, 0)} kcal/24h (${fmt(m.totals.kcalPerKg, 1)} kcal/kg) -> ${fmt(m.totals.kcalAdequacyPct, 0)}% de l'objectiu (Balanç: ${m.totals.deficitKcal >= 0 ? "+" : ""}${fmt(m.totals.deficitKcal, 0)} kcal)`
+    );
+    lines.push(
+      `- Proteïnes REALS Administrades: ${fmt(m.totals.proteinG, 1)} g/24h (${fmt(m.totals.proteinPerKg, 2)} g/kg) -> ${fmt(m.totals.proteinAdequacyPct, 0)}% de l'objectiu`
     );
     lines.push(
       `- Taxa oxidació HC: ${fmt(m.totals.glucoseOxidationRateMgKgMin, 2)} mg/kg/min | Lípids: ${fmt(m.totals.lipidsPerKg, 2)} g/kg`
@@ -2826,6 +2983,246 @@ Respon ÚNICAMENT amb un objecte JSON vàlid amb aquest format exacte:
       lines.push(`- Observacions: ${day.clinicalNotes}`);
     }
     return lines.join("\n");
+  }
+
+  // =========================================================================
+  // EXPORTACIÓ DIRECTA A REDCap (ESTUDI UCI >72h -> PLANTA 7 DIES, PSEUDOANONIMITZAT)
+  // =========================================================================
+  function exportPatientToRedcapCsv(patient) {
+    const defaultCode = patient.studyCode || "PHX-001";
+    const studyCode = prompt(
+      "📊 Exportació REDCap (Estudi UCI >72h → Planta 7 dies)\n\n" +
+        "Per complir amb el CEIC/RGPD, no s'exporta ni el nom ni l'NHC.\n" +
+        "Introdueix el codi pseudoanonimitzat del pacient (record_id):",
+      defaultCode
+    );
+    if (!studyCode || !studyCode.trim()) return;
+    const recordId = studyCode.trim();
+    patient.studyCode = recordId;
+    saveState();
+
+    const toDmy = (iso) => {
+      if (!iso || typeof iso !== "string") return "";
+      const parts = iso.split("-");
+      return parts.length === 3 ? `${parts[2]}-${parts[1]}-${parts[0]}` : iso;
+    };
+    const r0 = (v) => (v === null || v === undefined || isNaN(v) ? "" : Math.round(Number(v)));
+    const r1 = (v) => (v === null || v === undefined || isNaN(v) ? "" : Math.round(Number(v) * 10) / 10);
+    const csvQ = (v) => `"${String(v === undefined || v === null ? "" : v).replace(/"/g, '""')}"`;
+
+    const allDays = patient.days || [];
+    const uciDays = allDays.filter((d) => d.location !== "PLANTA");
+    const plantaDays = allDays.filter((d) => d.location === "PLANTA").slice(0, 7);
+    const firstDay = allDays[0] || getActiveDay(patient);
+    const mFirst = computeMetrics(patient, firstDay);
+
+    const glimMap = { no_malnutrition: 0, moderate: 1, severe: 2, not_evaluated: 3 };
+    const ewMap = {
+      no_sarcopenia: 0,
+      screening_positive: 0,
+      low_muscle_mass_only: 0,
+      probable_sarcopenia: 1,
+      confirmed_sarcopenia: 2,
+      severe_sarcopenia: 3,
+      not_evaluated: 4
+    };
+
+    const cols = [
+      "record_id",
+      "redcap_repeat_instrument",
+      "redcap_repeat_instance",
+      // Formulari 1 (Basals UCI)
+      "data_ingres_uci",
+      "edat_anys",
+      "sexe",
+      "comorbiditats_detall___1",
+      "comorbiditats_detall___9",
+      "talla_cm",
+      "pes_habitual_kg",
+      "pes_ingres_uci_kg",
+      "pes_treball_uci_kg",
+      "fosfat_ingres_mgdl",
+      "risc_refeeding",
+      "nrs_nutricional",
+      "nrs_malaltia",
+      "nrs_edat",
+      "mnutric_total",
+      "glim_ingres_uci",
+      "bia_ing_asmi",
+      "panxell_ingres_cm",
+      // Formulari 3 (Alta UCI i Valoració Planta)
+      "data_alta_uci",
+      "dies_estada_uci",
+      "pes_planta_si",
+      "pes_planta_kg",
+      "handgrip_planta_kg",
+      "sarcopenia_planta",
+      // Formulari 2 (Repetitiu Diari UCI)
+      "uci_dia_num",
+      "uci_data_dia",
+      "uci_via_dia___1",
+      "uci_via_dia___2",
+      "uci_via_dia___3",
+      "uci_via_dia___4",
+      "uci_via_dia___6",
+      "uci_metode_obj",
+      "uci_obj_kcal",
+      "uci_obj_prot",
+      "uci_nonutr_sg_kcal",
+      "uci_nonutr_propofol_kcal",
+      "uci_nonutr_citrat_kcal",
+      "uci_nonutr_altres_kcal",
+      "uci_pautat_kcal",
+      "uci_pautat_prot",
+      "uci_real_oral_kcal",
+      "uci_real_ne_kcal",
+      "uci_real_np_kcal",
+      "uci_real_total_prot",
+      "uci_real_total_lip",
+      "uci_glucemia_mitjana",
+      "uci_insulina_24h",
+      // Formulari 4 (Repetitiu Dies 1-7 Planta)
+      "planta_dia_num",
+      "planta_data_dia",
+      "planta_via_dia___1",
+      "planta_via_dia___2",
+      "planta_via_dia___3",
+      "planta_via_dia___4",
+      "planta_via_dia___5",
+      "planta_comstock_pct",
+      "planta_sno_pautats",
+      "planta_sno_reals",
+      "planta_obj_kcal",
+      "planta_obj_prot",
+      "planta_nonutr_sg_kcal",
+      "planta_real_oral_kcal",
+      "planta_real_sno_kcal",
+      "planta_real_ne_kcal",
+      "planta_real_np_kcal",
+      "planta_real_total_prot",
+      "planta_real_total_lip"
+    ];
+
+    const makeEmptyRow = () => {
+      const o = {};
+      cols.forEach((c) => (o[c] = ""));
+      o.record_id = recordId;
+      return o;
+    };
+
+    const rows = [];
+
+    // Fila 1: Dades basals (F1) + Alta UCI/Planta (F3)
+    const baseRow = makeEmptyRow();
+    baseRow.data_ingres_uci = toDmy(firstDay.date);
+    baseRow.edat_anys = patient.age || "";
+    baseRow.sexe = patient.sex === "M" ? 1 : patient.sex === "F" ? 2 : "";
+    baseRow.comorbiditats_detall___1 = patient.diabetes ? 1 : 0;
+    baseRow.comorbiditats_detall___9 = patient.dysphagia ? 1 : 0;
+    baseRow.talla_cm = r1(patient.heightCm);
+    baseRow.pes_habitual_kg = r1(patient.habitualWeightKg);
+    baseRow.pes_ingres_uci_kg = r1(patient.admissionWeightKg);
+    baseRow.pes_treball_uci_kg = r1(mFirst.anthropometry.workWeight);
+    baseRow.fosfat_ingres_mgdl = r1(patient.admissionPhosphateMgDl);
+    baseRow.risc_refeeding = mFirst.refeedingRisk ? 1 : 0;
+    baseRow.nrs_nutricional = mFirst.nrs2002.nutritionalScore;
+    baseRow.nrs_malaltia = mFirst.nrs2002.diseaseScore;
+    baseRow.nrs_edat = mFirst.nrs2002.ageScore;
+    baseRow.mnutric_total = mFirst.nutricScore.total;
+    baseRow.glim_ingres_uci = glimMap[mFirst.glim.diagnosis] ?? 3;
+    baseRow.bia_ing_asmi = patient.ewgsopAsmi ?? "";
+    baseRow.panxell_ingres_cm = patient.ewgsopCalfCm ?? "";
+
+    if (plantaDays.length > 0) {
+      const p1 = plantaDays[0];
+      baseRow.data_alta_uci = toDmy(p1.date);
+      baseRow.dies_estada_uci = uciDays.length || "";
+      baseRow.pes_planta_si = p1.actualWeightKg ? 1 : 0;
+      baseRow.pes_planta_kg = p1.actualWeightKg ? r1(p1.actualWeightKg) : "";
+    }
+    baseRow.handgrip_planta_kg = patient.ewgsopHandgripKg ?? "";
+    baseRow.sarcopenia_planta = ewMap[mFirst.ewgsop2.diagnosis] ?? 4;
+    rows.push(baseRow);
+
+    // Files repetitives UCI (F2)
+    uciDays.forEach((d, idx) => {
+      const m = computeMetrics(patient, d);
+      const r = makeEmptyRow();
+      r.redcap_repeat_instrument = "f2_seguiment_diari_uci";
+      r.redcap_repeat_instance = idx + 1;
+      r.uci_dia_num = idx + 1;
+      r.uci_data_dia = toDmy(d.date);
+      const hasAny = d.oralActive || m.supplements.items.length > 0 || d.neActive || d.npActive;
+      r.uci_via_dia___1 = d.oralActive ? 1 : 0;
+      r.uci_via_dia___2 = m.supplements.items.length > 0 ? 1 : 0;
+      r.uci_via_dia___3 = d.neActive ? 1 : 0;
+      r.uci_via_dia___4 = d.npActive ? 1 : 0;
+      r.uci_via_dia___6 = hasAny ? 0 : 1;
+      r.uci_metode_obj = d.energyMethod === "ic" ? 2 : 1;
+      r.uci_obj_kcal = r0(m.targets.energyKcal);
+      r.uci_obj_prot = r1(m.targets.proteinG);
+
+      const sgKcal = (Number(d.sgConcentration) || 0.05) * (Number(d.sgVolumeMl) || 0) * 4;
+      const propKcal = (Number(d.propofolVolumeMl) || 0) * 1.1;
+      const citKcal = ((Number(d.citrateVolumeMl) || 0) * 12) / 100;
+      const altKcal = (Number(d.clevidipineVolumeMl) || 0) * 2 + (Number(d.lactuloseUnits) || 0) * 40;
+      r.uci_nonutr_sg_kcal = r0(sgKcal);
+      r.uci_nonutr_propofol_kcal = r0(propKcal);
+      r.uci_nonutr_citrat_kcal = r0(citKcal);
+      r.uci_nonutr_altres_kcal = r0(altKcal);
+
+      r.uci_pautat_kcal = r0(m.prescribed.nutrKcal);
+      r.uci_pautat_prot = r1(m.prescribed.proteinG);
+      r.uci_real_oral_kcal = r0(m.oralTray.kcal + m.supplements.kcal);
+      r.uci_real_ne_kcal = r0(m.ne.kcal);
+      r.uci_real_np_kcal = r0(m.np.kcal);
+      r.uci_real_total_prot = r1(m.totals.proteinG);
+      r.uci_real_total_lip = r1(m.totals.lipidsG);
+      r.uci_glucemia_mitjana = d.glyMean ?? "";
+      r.uci_insulina_24h = m.iri ? r0(m.iri.totalInsulin) : "";
+      rows.push(r);
+    });
+
+    // Files repetitives Planta Dies 1-7 (F4)
+    plantaDays.forEach((d, idx) => {
+      const m = computeMetrics(patient, d);
+      const r = makeEmptyRow();
+      r.redcap_repeat_instrument = "f4_seguiment_diari_planta_7d";
+      r.redcap_repeat_instance = idx + 1;
+      r.planta_dia_num = idx + 1;
+      r.planta_data_dia = toDmy(d.date);
+      const hasAny = d.oralActive || m.supplements.items.length > 0 || d.neActive || d.npActive;
+      r.planta_via_dia___1 = d.oralActive ? 1 : 0;
+      r.planta_via_dia___2 = m.supplements.items.length > 0 ? 1 : 0;
+      r.planta_via_dia___3 = d.neActive ? 1 : 0;
+      r.planta_via_dia___4 = d.npActive ? 1 : 0;
+      r.planta_via_dia___5 = hasAny ? 0 : 1;
+      if (d.oralActive) {
+        const pct = m.oralTray.globalEatenPct;
+        r.planta_comstock_pct = pct >= 88 ? 100 : pct >= 63 ? 75 : pct >= 38 ? 50 : pct >= 13 ? 25 : 0;
+      }
+      r.planta_sno_pautats = r1(m.supplements.prescribedUnitsTotal);
+      r.planta_sno_reals = r1(m.supplements.realUnitsTotal);
+      r.planta_obj_kcal = r0(m.targets.energyKcal);
+      r.planta_obj_prot = r1(m.targets.proteinG);
+      r.planta_nonutr_sg_kcal = r0(m.nonNutr.kcal);
+      r.planta_real_oral_kcal = r0(m.oralTray.kcal);
+      r.planta_real_sno_kcal = r0(m.supplements.kcal);
+      r.planta_real_ne_kcal = r0(m.ne.kcal);
+      r.planta_real_np_kcal = r0(m.np.kcal);
+      r.planta_real_total_prot = r1(m.totals.proteinG);
+      r.planta_real_total_lip = r1(m.totals.lipidsG);
+      rows.push(r);
+    });
+
+    const csvContent =
+      [cols.map(csvQ).join(","), ...rows.map((row) => cols.map((c) => csvQ(row[c])).join(","))].join("\n") + "\n";
+
+    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `REDCap_Import_${recordId}_${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
   }
 
   // =========================================================================
@@ -3854,14 +4251,46 @@ Respon ÚNICAMENT amb un objecte JSON vàlid amb aquest format exacte:
     });
 
     bindDayInput("inp-ne-formula", "neFormulaId", false);
-    bindDayInput("inp-ne-vol", "neVolume24hMl", true);
+    document.getElementById("inp-ne-vol")?.addEventListener("input", (e) => {
+      const d = getActiveDay();
+      const prevVol = Number(d.neVolume24hMl) || 0;
+      const nextVol = Number(e.target.value) || 0;
+      if (d.neActualVolume24hMl === null || d.neActualVolume24hMl === undefined || Number(d.neActualVolume24hMl) === prevVol) {
+        d.neActualVolume24hMl = null;
+      }
+      d.neVolume24hMl = nextVol;
+      saveState();
+      renderAll();
+    });
     bindDayInput("inp-free-water", "freeWaterMl", true);
 
     document.getElementById("inp-ne-rate")?.addEventListener("input", (e) => {
+      const d = getActiveDay();
+      const prevVol = Number(d.neVolume24hMl) || 0;
       const rate = Number(e.target.value) || 0;
-      getActiveDay().neVolume24hMl = Math.round(rate * 24);
+      if (d.neActualVolume24hMl === null || d.neActualVolume24hMl === undefined || Number(d.neActualVolume24hMl) === prevVol) {
+        d.neActualVolume24hMl = null;
+      }
+      d.neVolume24hMl = Math.round(rate * 24);
       saveState();
       renderAll();
+    });
+
+    document.getElementById("inp-ne-actual-vol")?.addEventListener("input", (e) => {
+      const d = getActiveDay();
+      d.neActualVolume24hMl = e.target.value === "" ? null : Math.max(0, Number(e.target.value) || 0);
+      saveState();
+      renderAll();
+    });
+
+    document.querySelectorAll("[data-ne-real-pct]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const d = getActiveDay();
+        const pct = Number(btn.getAttribute("data-ne-real-pct"));
+        d.neActualVolume24hMl = pct === 100 ? null : Math.round(((Number(d.neVolume24hMl) || 0) * pct) / 100);
+        saveState();
+        renderAll();
+      });
     });
 
     document.getElementById("btn-add-protifar-ne")?.addEventListener("click", () => {
@@ -3882,6 +4311,7 @@ Respon ÚNICAMENT amb un objecte JSON vàlid amb aquest format exacte:
       const otherKcal = m.nonNutr.kcal + m.oralTray.kcal + m.supplements.kcal + m.np.kcal;
       const neededKcal = Math.max(0, m.targets.energyKcal - otherKcal);
       d.neVolume24hMl = Math.round(((neededKcal / f.per100ml.kcal) * 100) / 25) * 25;
+      d.neActualVolume24hMl = null;
 
       const mAfter = computeMetrics(p, d);
       const protDef = mAfter.targets.proteinG - mAfter.totals.proteinG;
@@ -3996,8 +4426,30 @@ Respon ÚNICAMENT amb un objecte JSON vàlid amb aquest format exacte:
     });
 
     // PANTALLA 10: BALANÇ FINAL I NOTA SAP
+    document.getElementById("inp-np-actual-vol")?.addEventListener("input", (e) => {
+      const d = getActiveDay();
+      const prescVol = Number(d.npTotalVolumeMl) || 0;
+      const realVol = Math.max(0, Number(e.target.value) || 0);
+      d.npActualPct = prescVol > 0 ? Math.round((realVol / prescVol) * 1000) / 10 : 100;
+      saveState();
+      renderAll();
+    });
+
+    document.querySelectorAll("[data-np-real-pct]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const d = getActiveDay();
+        d.npActualPct = Number(btn.getAttribute("data-np-real-pct"));
+        saveState();
+        renderAll();
+      });
+    });
+
     document.getElementById("btn-back-to-9")?.addEventListener("click", () => goToScreen(9));
     bindDayInput("inp-clinical-notes", "clinicalNotes", false);
+
+    document.getElementById("btn-export-redcap-csv")?.addEventListener("click", () => {
+      exportPatientToRedcapCsv(getActivePatient());
+    });
 
     document.getElementById("btn-copy-note")?.addEventListener("click", () => {
       const txt = document.getElementById("clinical-note-textarea")?.value || "";
