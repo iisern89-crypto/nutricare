@@ -4507,6 +4507,16 @@ Respon ÚNICAMENT amb un objecte JSON vàlid amb aquest format exacte:
     document.getElementById("btn-print-report")?.addEventListener("click", () => window.print());
   }
 
+  window.PHOENIX_APP = {
+    getState: () => state,
+    getActivePatient,
+    getActiveDay,
+    computeMetrics,
+    saveState,
+    renderAll,
+    exportPatientToRedcapCsv
+  };
+
   document.addEventListener("DOMContentLoaded", () => {
     loadState();
     bindEvents();
