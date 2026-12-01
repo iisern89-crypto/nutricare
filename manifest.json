@@ -1,7 +1,7 @@
 {
-  "name": "NutriCare · Valoració Nutricional Hospitalària",
-  "short_name": "NutriCare",
-  "description": "Càlcul i valoració nutricional per a pacients crítics i hospitalitzats",
+  "name": "Phoenix-ICU · Suport Nutricional UCI → Planta",
+  "short_name": "Phoenix-ICU",
+  "description": "Valoració, suport nutricional i registre clínic UCI → Planta (Estudi PHOENIX-ICU)",
   "start_url": "./index.html",
   "display": "standalone",
   "orientation": "portrait-primary",
