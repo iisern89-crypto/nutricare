@@ -1,4 +1,4 @@
-const CACHE_NAME = "nutricare-offline-v6";
+const CACHE_NAME = "nutricare-offline-v7";
 const ASSETS_TO_CACHE = [
   "./",
   "./index.html",
@@ -6,6 +6,7 @@ const ASSETS_TO_CACHE = [
   "./css/styles.css",
   "./js/data.js",
   "./js/app.js",
+  "./js/phoenix-study.js",
   "./manifest.json",
   "./manifest-agent.json",
   "./favicon.svg",
