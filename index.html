@@ -34,6 +34,9 @@
       <div class="header-actions no-print">
         <span id="header-user-role-pill" class="header-role-pill"></span>
         <div class="header-actions desktop-header-actions">
+          <button type="button" class="btn btn-sm btn-outline header-btn" id="btn-open-sync-modal" style="background:rgba(14,165,233,0.28); border-color:#7dd3fc;">
+            ☁️ <span class="btn-text">Sync</span>
+          </button>
           <button type="button" class="btn btn-sm btn-outline header-btn admin-only" id="btn-open-user-mgmt">
             🔐 <span class="btn-text">Usuaris</span>
           </button>
@@ -65,6 +68,7 @@
           <span class="patient-label">Pacient:</span>
           <select id="patient-select" class="form-control patient-select"></select>
           <div class="patient-btn-group">
+            <button type="button" class="btn btn-sm btn-outline" id="btn-lookup-patient-nhc" title="Cercar pacient per NHC (xifrat) o codi PHX">🔍</button>
             <button type="button" class="btn btn-sm btn-primary" id="btn-new-patient">+ Nou</button>
             <button type="button" class="btn btn-sm btn-danger-outline" id="btn-delete-patient" title="Eliminar pacient">🗑️</button>
           </div>
@@ -1795,6 +1799,7 @@
       </div>
       <div class="drawer-body">
         <div class="drawer-section-title">Eines ràpides</div>
+        <button type="button" class="drawer-nav-item" id="drawer-btn-sync"><span>☁️ Sincronització Multi-Dispositiu</span><span>→</span></button>
         <button type="button" class="drawer-nav-item admin-only" id="drawer-btn-users"><span>🔐 Gestió d'Usuaris i Permisos</span><span>→</span></button>
         <button type="button" class="drawer-nav-item admin-only" id="drawer-btn-study"><span>🧪 Estudi Pilot i Excel (.xlsx)</span><span>→</span></button>
         <a href="foto-agent.html" class="drawer-nav-item"><span>🤖 Agent Foto-IA (NutriVision)</span><span>↗</span></a>
@@ -1932,10 +1937,34 @@
     </div>
   </div>
 
+  <!-- MODAL 7: SINCRONITZACIÓ MULTI-DISPOSITIU PSEUDOANONIMITZADA -->
+  <div class="modal-backdrop" id="modal-phoenix-sync">
+    <div class="modal-window">
+      <div class="modal-header">
+        <div>
+          <h3 style="font-size:15px;">☁️ Sincronització Multi-Dispositiu (Zero Duplicats)</h3>
+          <div style="font-size:11px; color:#99f6e4; margin-top:2px;">Mateix codi PHX-XXX · Hash SHA-256 irreversible · Sense nom ni NHC</div>
+        </div>
+        <button type="button" class="btn btn-sm modal-close-btn" data-close-modal="modal-phoenix-sync">✕ Tancar</button>
+      </div>
+      <div style="padding:10px 14px 0; background:var(--surface-alt); border-bottom:1px solid var(--border); flex-shrink:0;">
+        <div style="display:flex; gap:6px; overflow-x:auto; padding-bottom:10px;">
+          <button type="button" class="btn btn-sm btn-primary sync-tab-btn" data-sync-tab="sync">🔄 Sincronitzar i Fusionar</button>
+          <button type="button" class="btn btn-sm btn-outline sync-tab-btn admin-only" data-sync-tab="config">⚙️ Configurar Núvol (Firebase)</button>
+        </div>
+      </div>
+      <div class="modal-body" id="sync-modal-body" style="background:#f8fafc;"></div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-primary" data-close-modal="modal-phoenix-sync" style="width:100%; justify-content:center;">✕ Tancar</button>
+      </div>
+    </div>
+  </div>
+
   <script src="js/data.js"></script>
   <script src="js/app.js"></script>
   <script src="js/phoenix-study.js"></script>
   <script src="js/phoenix-auth.js"></script>
+  <script src="js/phoenix-sync.js"></script>
   <script>
     if ("serviceWorker" in navigator) {
       window.addEventListener("load", () => {
