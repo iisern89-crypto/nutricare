@@ -1,0 +1,211 @@
+rules_version = '2';
+
+// =============================================================================
+// Phoenix-ICU Clinical Nutrition Study · Cloud Firestore Security Rules
+// Regles de Seguretat Firestore (Estudi Clínic Phoenix-ICU · HUMT · Europa eur3)
+// =============================================================================
+//
+// ASSUMED DATA MODEL / MODEL DE DADES ASSUMIT (CEIC / RGPD Audit Reference)
+// -----------------------------------------------------------------------------
+// Active Collection: /phoenix_patients/{docId}
+//   - Purpose: Pseudonymized clinical nutrition records synchronized across
+//     authorized ICU devices. Real patient names and NHCs NEVER leave the local
+//     device (stored exclusively in the local browser PII vault).
+//   - Propòsit: Registres clínics nutricionals estrictament pseudoanonimitzats.
+//     El nom real i l'NHC mai no s'emmagatzemen ni surten del dispositiu local.
+//
+// Document ID ({docId}):
+//   - Pattern A (with NHC hash): ^nhc_[0-9a-f]{24}$
+//     Deterministic 24-hex-char prefix of the salted SHA-256 NHC hash for
+//     automatic cross-device zero-duplication. Must match nhc_hash[0:24].
+//   - Pattern B (without NHC yet): ^id_PHX-[0-9]{3,6}$
+//     Fallback deterministic ID based on canonical study code (e.g. id_PHX-001).
+//
+// Allowed & Required Fields (strict 4-field schema; NO extraneous fields):
+//   - record_id    : string (required) — Canonical pseudonymized study code
+//                    matching ^PHX-[0-9]{3,6}$ (e.g. "PHX-001"). May converge
+//                    to a lower canonical PHX code during multi-device merge.
+//   - nhc_hash     : string (required) — Either "" (no NHC assigned yet) or a
+//                    64-character lowercase hex SHA-256 hash (^[0-9a-f]{64}$).
+//                    IMMUTABLE once non-empty to prevent cross-patient hijacking.
+//   - updated_at   : string (required) — ISO-8601 timestamp string (length 10..40,
+//                    e.g. "2026-12-03T18:27:43.123Z") supporting offline-first
+//                    conflict resolution across devices.
+//   - payload_json : string (required) — Serialized pseudonymized JSON object
+//                    string, strictly bounded to 2..250,000 UTF-8 bytes to
+//                    prevent resource exhaustion / DoS attacks.
+//
+// Access Control Model / Control d'Accés:
+//   - Authentication: Firebase Authentication (request.auth != null) is
+//     strictly required for ALL reads and writes (supports hospital-provisioned
+//     Email/Password accounts without requiring email_verified, or Anonymous Auth).
+//   - Reads: get requires valid docId format; list enforces pageSize/limit <= 250
+//     (compatible with Firestore REST API ?pageSize=200) to prevent unbounded reads.
+//   - Writes: create & update BOTH enforce full schema, type, regex, and byte-size
+//     validation via isValidPhoenixPatient().
+//   - Deletes: Blocked for standard clinicians; permitted ONLY for audited
+//     administrators holding a server-issued custom claim (admin == true) to
+//     protect clinical study integrity against accidental or malicious deletion.
+//   - Default Deny: All other collections, subcollections, and paths are denied.
+// =============================================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // =========================================================================
+    // Helper Functions / Funcions Auxiliars de Seguretat
+    // =========================================================================
+
+    // Verify the caller has a valid Firebase Auth session (Email/Password or Anonymous)
+    // Verifica que l'usuari disposa d'una sessió Firebase Auth vàlida
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Verify server-issued Admin custom claim (NEVER trust client document data)
+    // Verifica el claim personalitzat d'administrador emès pel servidor (mai dades del client)
+    function isAdmin() {
+      return isAuthenticated() &&
+             ('admin' in request.auth.token) &&
+             request.auth.token.admin == true;
+    }
+
+    // Enforce strict schema: document contains ONLY allowed fields (blocks schema pollution / PII injection)
+    // Esquema estricte: només permet els camps autoritzats (evita injecció de camps o PII)
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    // Enforce required fields exist on every create and update
+    // Assegura que tots els camps obligatoris siguin presents tant en creació com en actualització
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    // Cap list query page size to prevent unbounded collection scans / DoS
+    // Limita la mida màxima de lectura en llista (REST API ?pageSize=200 <= 250)
+    function isValidListLimit(maxLimit) {
+      return request.query.limit is int &&
+             request.query.limit > 0 &&
+             request.query.limit <= maxLimit;
+    }
+
+    // Validate deterministic document ID format for zero-duplication
+    // Valida el format determinista de l'ID de document (hash NHC truncat o codi PHX)
+    function isValidPatientDocId(docId) {
+      return docId is string &&
+             (docId.matches('^nhc_[0-9a-f]{24}$') ||
+              docId.matches('^id_PHX-[0-9]{3,6}$'));
+    }
+
+    // Validate canonical study code (PHX-001 .. PHX-999999)
+    // Valida el codi pseudoanonimitzat canònic de l'estudi
+    function isValidRecordId(value) {
+      return value is string &&
+             value.size() >= 7 &&
+             value.size() <= 10 &&
+             value.matches('^PHX-[0-9]{3,6}$');
+    }
+
+    // Validate NHC hash: empty string (no NHC yet) or 64-char lowercase hex SHA-256
+    // Valida el hash SHA-256 de l'NHC (buit o exactament 64 caràcters hexadecimals)
+    function isValidNhcHash(value) {
+      return value is string &&
+             (value == '' ||
+              (value.size() == 64 && value.matches('^[0-9a-f]{64}$')));
+    }
+
+    // Bind nhc_<24hex> document IDs cryptographically to the first 24 hex chars of nhc_hash
+    // Vincula els documents nhc_<24hex> als primers 24 caràcters del camp nhc_hash
+    function isDocIdConsistentWithData(docId, data) {
+      return !docId.matches('^nhc_[0-9a-f]{24}$') ||
+             (data.nhc_hash.size() == 64 &&
+              docId == ('nhc_' + data.nhc_hash[0:24]));
+    }
+
+    // Validate ISO-8601 timestamp string (length 10..40, format YYYY-MM-DD[THH:MM:SS[.fff][Z|+-HH:MM]])
+    // Valida la marca temporal ISO-8601 en format cadena (10..40 caràcters)
+    function isValidUpdatedAt(value) {
+      return value is string &&
+             value.size() >= 10 &&
+             value.size() <= 40 &&
+             value.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}(T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})?)?$');
+    }
+
+    // Validate serialized JSON object payload with strict UTF-8 byte bounds (2..250,000 bytes)
+    // Valida el payload JSON serialitzat amb límit estricte en bytes UTF-8 (evita DoS / payloads massius)
+    function isValidPayloadJson(value) {
+      return value is string &&
+             value.size() >= 2 &&
+             value.size() <= 250000 &&
+             value.toUtf8().size() >= 2 &&
+             value.toUtf8().size() <= 250000 &&
+             value[0:1] == '{' &&
+             value[value.size() - 1 : value.size()] == '}';
+    }
+
+    // Protect nhc_hash from modification once assigned (prevents identity reassignment)
+    // Immutabilitat de nhc_hash: un cop assignat un hash no buit, no es pot alterar ni esborrar
+    function isNhcHashImmutableOnUpdate() {
+      return !('nhc_hash' in resource.data) ||
+             resource.data.nhc_hash == '' ||
+             request.resource.data.nhc_hash == resource.data.nhc_hash;
+    }
+
+    // =========================================================================
+    // Domain Validator (Validator Function Pattern — called on create & update)
+    // Validador de Domini (aplicat obligatòriament tant a create com a update)
+    // =========================================================================
+
+    function isValidPhoenixPatient(docId, data) {
+      let allowedFields = ['record_id', 'nhc_hash', 'updated_at', 'payload_json'];
+      return isValidPatientDocId(docId) &&
+             hasOnlyAllowedFields(allowedFields) &&
+             hasRequiredFields(allowedFields) &&
+             isValidRecordId(data.record_id) &&
+             isValidNhcHash(data.nhc_hash) &&
+             isDocIdConsistentWithData(docId, data) &&
+             isValidUpdatedAt(data.updated_at) &&
+             isValidPayloadJson(data.payload_json);
+    }
+
+    // =========================================================================
+    // Collection Rules: /phoenix_patients/{docId}
+    // =========================================================================
+
+    match /phoenix_patients/{docId} {
+      // Single-document read requires authentication and valid deterministic ID
+      // Lectura individual: requereix autenticació Firebase i ID de document vàlid
+      allow get: if isAuthenticated() && isValidPatientDocId(docId);
+
+      // Collection list requires authentication and bounded pageSize/limit (<= 250)
+      // Lectura en llista: requereix autenticació i límit acotat (<= 250 registres per pàgina)
+      allow list: if isAuthenticated() && isValidListLimit(250);
+
+      // Document creation requires authentication and full schema/type/size validation
+      // Creació: requereix autenticació i validació completa del model de dades
+      allow create: if isAuthenticated() &&
+                       isValidPhoenixPatient(docId, request.resource.data);
+
+      // Document update requires authentication, full validation (prevents Update Bypass),
+      // and preserves nhc_hash immutability once populated
+      // Actualització: requereix autenticació, validació completa i immutabilitat de nhc_hash
+      allow update: if isAuthenticated() &&
+                       isValidPhoenixPatient(docId, request.resource.data) &&
+                       isNhcHashImmutableOnUpdate();
+
+      // Deletion is strictly prohibited for standard users to safeguard clinical study data;
+      // only audited administrators with a server-side admin custom claim may delete records
+      // Eliminació bloquejada per a usuaris clínics; només permesa a administradors amb claim admin
+      allow delete: if isAdmin();
+    }
+
+    // =========================================================================
+    // Default Deny Catch-All / Denegació per Defecte de Qualsevol Altra Ruta
+    // =========================================================================
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
