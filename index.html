@@ -20,6 +20,7 @@
   <header class="app-header">
     <div class="header-inner">
       <div class="brand">
+        <button type="button" class="hamburger-btn no-print" id="btn-open-drawer" title="Menú">☰</button>
         <div class="brand-logo"><img src="favicon.svg" alt="Phoenix-ICU" style="width:100%;height:100%;border-radius:8px;display:block;"></div>
         <div class="brand-title">
           <h1>
@@ -31,21 +32,27 @@
         </div>
       </div>
       <div class="header-actions no-print">
-        <button type="button" class="btn btn-sm btn-outline header-btn" id="btn-open-study-modal" style="background:rgba(20,184,166,0.28); border-color:#5eead4;">
-          🧪 <span class="btn-text">Estudi</span>
-        </button>
-        <a href="foto-agent.html" class="btn btn-sm btn-outline header-btn" style="text-decoration:none;">
-          🤖 <span class="btn-text">Foto-IA</span>
-        </a>
-        <button type="button" class="btn btn-sm btn-outline header-btn" id="btn-open-evolution-modal">
-          📈 <span class="btn-text">Gràfica</span>
-        </button>
-        <button type="button" class="btn btn-sm btn-outline header-btn" id="btn-open-catalog-modal">
-          📖 <span class="btn-text">Catàleg</span>
-        </button>
-        <button type="button" class="btn btn-sm btn-primary header-btn-primary" id="btn-print-report">
-          🖨️ <span class="btn-text">PDF</span>
-        </button>
+        <span id="header-user-role-pill" class="header-role-pill"></span>
+        <div class="header-actions desktop-header-actions">
+          <button type="button" class="btn btn-sm btn-outline header-btn admin-only" id="btn-open-user-mgmt">
+            🔐 <span class="btn-text">Usuaris</span>
+          </button>
+          <button type="button" class="btn btn-sm btn-outline header-btn admin-only" id="btn-open-study-modal" style="background:rgba(20,184,166,0.28); border-color:#5eead4;">
+            🧪 <span class="btn-text">Estudi</span>
+          </button>
+          <a href="foto-agent.html" class="btn btn-sm btn-outline header-btn" style="text-decoration:none;">
+            🤖 <span class="btn-text">Foto-IA</span>
+          </a>
+          <button type="button" class="btn btn-sm btn-outline header-btn" id="btn-open-evolution-modal">
+            📈 <span class="btn-text">Gràfica</span>
+          </button>
+          <button type="button" class="btn btn-sm btn-outline header-btn" id="btn-open-catalog-modal">
+            📖 <span class="btn-text">Catàleg</span>
+          </button>
+          <button type="button" class="btn btn-sm btn-primary header-btn-primary" id="btn-print-report">
+            🖨️ <span class="btn-text">PDF</span>
+          </button>
+        </div>
       </div>
     </div>
   </header>
@@ -74,8 +81,9 @@
           <div class="day-chips" id="day-chips-container"></div>
         </div>
         <div style="display:flex; gap:6px; flex-wrap:wrap;">
-          <button type="button" class="btn btn-sm btn-outline" id="btn-add-day-uci">+ Dia UCI</button>
-          <button type="button" class="btn btn-sm btn-secondary" id="btn-add-day-planta">+ Dia Planta</button>
+          <button type="button" class="btn btn-sm btn-soft-green" id="btn-add-day-prev" title="Afegir dia previ / retrospectiu (incl. dies pre-UCI)">+ Dia Previ</button>
+          <button type="button" class="btn btn-sm btn-soft-green" id="btn-add-day-uci">+ Dia UCI</button>
+          <button type="button" class="btn btn-sm btn-soft-green" id="btn-add-day-planta">+ Dia Planta</button>
           <button type="button" class="btn btn-sm btn-danger-outline" id="btn-delete-day" title="Esborrar dia actual">✕</button>
         </div>
       </div>
@@ -101,7 +109,7 @@
           <h2>👤 Pacient</h2>
         </div>
         <div class="screen-header-actions no-print" style="display:flex; gap:8px; flex-wrap:wrap;">
-          <button type="button" class="btn btn-sm btn-outline" id="btn-load-demo-patient">
+          <button type="button" class="btn btn-sm btn-outline admin-only" id="btn-load-demo-patient">
             📋 Exemple
           </button>
           <button type="button" class="btn btn-sm btn-outline" id="btn-clear-patient">
@@ -113,12 +121,12 @@
       <div class="screen-body">
         <div class="form-grid" style="grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));">
           <div class="form-group">
-            <label>Nom / Identificador <span class="req-star">*</span></label>
-            <input type="text" id="inp-patient-name" class="form-control" placeholder="Ex: Box 4 / Cognoms">
+            <label>Nom <span class="req-star">*</span></label>
+            <input type="text" id="inp-patient-name" class="form-control" placeholder="Ex: Box 4 / Inicials">
           </div>
           <div class="form-group">
-            <label>NHC / Llit</label>
-            <input type="text" id="inp-patient-nhc" class="form-control" placeholder="Ex: Llit 12">
+            <label>NHC</label>
+            <input type="text" id="inp-patient-nhc" class="form-control" placeholder="Ex: 123456">
           </div>
           <div class="form-group">
             <label>Edat <span class="req-star">*</span></label>
@@ -129,7 +137,7 @@
           </div>
         </div>
 
-        <!-- Selecció visual tàctil de Sexe i Ubicació -->
+        <!-- Selecció visual tàctil de Sexe, Ubicació i Antecedents Metabòlics -->
         <div class="visual-step-grid" style="margin-top:16px;">
           <div class="visual-choice-block">
             <label class="visual-block-label">Sexe <span class="req-star">*</span></label>
@@ -151,7 +159,7 @@
           </div>
 
           <div class="visual-choice-block">
-            <label class="visual-block-label">Ubicació Inicial <span class="req-star">*</span></label>
+            <label class="visual-block-label">Ubicació <span class="req-star">*</span></label>
             <div class="visual-btn-pair">
               <button type="button" class="visual-touch-btn" data-sync-select="inp-patient-initial-loc" data-val="UCI">
                 <span class="vt-icon">🏥</span>
@@ -165,21 +173,30 @@
             <select id="inp-patient-initial-loc" class="form-control" style="display:none;">
               <option value="UCI">🔴 UCI</option>
               <option value="PLANTA">🔵 Planta</option>
+              <option value="PRE_UCI">🟠 Pre-UCI (Planta)</option>
             </select>
           </div>
 
-          <div class="visual-choice-block">
-            <label class="visual-block-label">Condicions Clíniques</label>
-            <div class="visual-btn-pair">
-              <button type="button" class="visual-touch-btn" id="btn-toggle-diabetes">
-                <span class="vt-icon">🍬</span>
-                <span class="vt-label">Diabetis / Hiperglic.</span>
-              </button>
-              <button type="button" class="visual-touch-btn" id="btn-toggle-dysphagia">
-                <span class="vt-icon">🥤</span>
-                <span class="vt-label">Disfàgia</span>
-              </button>
+          <div class="visual-choice-block" style="grid-column: 1 / -1;">
+            <label class="visual-block-label">Antecedents metabòlics i clínics rellevants</label>
+            <div class="antecedents-dropdown-row">
+              <select id="sel-antecedent-add" class="form-control" style="flex:1; min-width:220px;">
+                <option value="">-- Seleccionar antecedent per afegir --</option>
+                <option value="diabetes">Diabetis Mellitus / Hiperglicèmia</option>
+                <option value="obesity">Obesitat (IMC ≥ 30)</option>
+                <option value="cancer">Càncer actiu / Neoplàsia</option>
+                <option value="dysphagia">Disfàgia prèvia</option>
+                <option value="ckd">Malaltia renal crònica (estadis 3-5)</option>
+                <option value="liver">Hepatopatia crònica / Cirrosi</option>
+                <option value="copd">MPOC / Patologia respiratòria crònica</option>
+                <option value="hf">Insuficiència cardíaca crònica</option>
+                <option value="immuno">Immunosupressió</option>
+                <option value="malnutrition">Desnutrició prèvia coneguda</option>
+                <option value="none">Cap antecedent rellevant</option>
+              </select>
+              <button type="button" class="btn btn-sm btn-soft-green" id="btn-add-antecedent">+ Afegir</button>
             </div>
+            <div id="antecedents-chips-container" class="antecedents-chips-wrap"></div>
             <select id="inp-patient-diabetes" class="form-control" style="display:none;">
               <option value="false">No</option>
               <option value="true">Sí</option>
@@ -602,45 +619,25 @@
       </div>
 
       <div class="screen-body">
-        <!-- Targetes visuals de fase clínica -->
-        <div class="visual-presets-grid" style="margin-bottom:16px;">
-          <button type="button" class="visual-preset-card" data-preset-phase="refeed_d1">
-            <span class="vp-icon">🚨</span>
-            <span class="vp-title">Refeeding</span>
-            <span class="vp-sub">10 kcal · 1,0 g/kg</span>
-          </button>
-          <button type="button" class="visual-preset-card" data-preset-phase="uci_early">
-            <span class="vp-icon">🏥</span>
-            <span class="vp-title">UCI Precoç</span>
-            <span class="vp-sub">15 kcal · 1,2 g/kg</span>
-          </button>
-          <button type="button" class="visual-preset-card" data-preset-phase="uci_stable">
-            <span class="vp-icon">⚖️</span>
-            <span class="vp-title">UCI Estable</span>
-            <span class="vp-sub">20 kcal · 1,5 g/kg</span>
-          </button>
-          <button type="button" class="visual-preset-card" data-preset-phase="uci_trrc">
-            <span class="vp-icon">🔥</span>
-            <span class="vp-title">Crític / TRRC</span>
-            <span class="vp-sub">25 kcal · 1,8 g/kg</span>
-          </button>
-          <button type="button" class="visual-preset-card" data-preset-phase="planta_anabolic">
-            <span class="vp-icon">🛏️</span>
-            <span class="vp-title">Planta</span>
-            <span class="vp-sub">30 kcal · 1,8 g/kg</span>
-          </button>
-        </div>
-
         <div class="form-grid">
           <div class="form-group">
             <label>Ubicació avui</label>
             <select id="inp-day-location" class="form-control">
+              <option value="PRE_UCI">🟠 Pre-UCI (Planta)</option>
               <option value="UCI">🔴 UCI</option>
               <option value="PLANTA">🔵 Planta</option>
             </select>
           </div>
           <div class="form-group">
-            <label>Fase / Etiqueta</label>
+            <label>Fase clínica</label>
+            <select id="inp-day-clinical-phase" class="form-control">
+              <option value="aguda">Aguda</option>
+              <option value="aguda_estable">Aguda estable</option>
+              <option value="estable">Estable</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>Etiqueta (opcional)</label>
             <input type="text" id="inp-day-phase" class="form-control" placeholder="Ex: Dia 1 UCI">
           </div>
           <div class="form-group">
@@ -866,7 +863,7 @@
                 <td class="num" id="cell-clevidipine-kcal"><strong>0 kcal</strong></td>
               </tr>
 
-              <tr class="uci-only-nonnutr">
+              <tr>
                 <td><strong>Lactulosa</strong></td>
                 <td><span class="badge badge-info">40 kcal / sobre</span></td>
                 <td class="num">-</td>
@@ -921,27 +918,97 @@
               ✅ SÍ, Via Oral
             </button>
             <button type="button" class="decision-big-btn" id="btn-screen6-oral-no">
-              ❌ NO (Saltar a Enteral →)
+              ❌ NO (Justificar i passar a Enteral →)
             </button>
+          </div>
+
+          <!-- Justificació quan NO pot fer Via Oral -->
+          <div id="oral-no-reason-panel" class="no-reason-box" style="display:none; text-align:left;">
+            <div style="font-weight:800; font-size:13px; color:#92400e; margin-bottom:8px;">Motiu pel qual NO pot fer Via Oral:</div>
+            <div class="form-grid" style="grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));">
+              <div class="form-group" style="margin:0;">
+                <label>Causa principal</label>
+                <select id="sel-oral-no-reason" class="form-control">
+                  <option value="">-- Selecciona un motiu --</option>
+                  <option value="vmi">Ventilació mecànica</option>
+                  <option value="disfagia">Disfàgia</option>
+                  <option value="ci_ne">Contraindicació de nutrició enteral</option>
+                  <option value="altres">Altres (especificar)</option>
+                </select>
+              </div>
+              <div class="form-group" id="wrap-oral-no-other" style="display:none; margin:0;">
+                <label>Especificar altres</label>
+                <input type="text" id="inp-oral-no-other" class="form-control" placeholder="Especifica el motiu...">
+              </div>
+            </div>
+            <div style="margin-top:10px; display:flex; justify-content:flex-end;">
+              <button type="button" class="btn btn-sm btn-primary" id="btn-confirm-oral-no-next">Continuar a Nutrició Enteral →</button>
+            </div>
           </div>
         </div>
 
-        <div id="oral-config-panel" style="display:none;">
+        <!-- Estudi de Disfàgia (accessible sempre a Pantalla 6) -->
+        <div class="dysphagia-study-box" id="dysphagia-study-panel">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+            <strong style="font-size:13.5px; color:#075985;">🥤 Estudi de Disfàgia</strong>
+            <select id="sel-dysphagia-study" class="form-control form-control-sm" style="width:auto; min-width:110px; font-weight:700;">
+              <option value="no">No</option>
+              <option value="yes">Sí</option>
+            </select>
+          </div>
+          <div id="dysphagia-study-details" style="display:none; margin-top:10px; padding-top:10px; border-top:1px dashed #7dd3fc;">
+            <div class="form-grid" style="grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));">
+              <div class="form-group" style="margin:0;">
+                <label>Test mMECV-V · Líquids</label>
+                <select id="sel-mecvv-liquids" class="form-control form-control-sm">
+                  <option value="">--</option>
+                  <option value="segur">Segur / Normal</option>
+                  <option value="alterat">Alterat (Disfàgia)</option>
+                  <option value="no_fet">No realitzat</option>
+                </select>
+              </div>
+              <div class="form-group" style="margin:0;">
+                <label>Test mMECV-V · Nèctar</label>
+                <select id="sel-mecvv-nectar" class="form-control form-control-sm">
+                  <option value="">--</option>
+                  <option value="segur">Segur / Normal</option>
+                  <option value="alterat">Alterat (Disfàgia)</option>
+                  <option value="no_fet">No realitzat</option>
+                </select>
+              </div>
+              <div class="form-group" style="margin:0;">
+                <label>Test mMECV-V · Púding</label>
+                <select id="sel-mecvv-pudding" class="form-control form-control-sm">
+                  <option value="">--</option>
+                  <option value="segur">Segur / Normal</option>
+                  <option value="alterat">Alterat (Disfàgia)</option>
+                  <option value="no_fet">No realitzat</option>
+                </select>
+              </div>
+              <div class="form-group" style="margin:0;">
+                <label>Valoració logopèdia</label>
+                <select id="sel-logopedia-eval" class="form-control form-control-sm">
+                  <option value="no">No</option>
+                  <option value="yes">Sí</option>
+                </select>
+              </div>
+              <div class="form-group" style="margin:0;">
+                <label>FEES</label>
+                <select id="sel-fees-eval" class="form-control form-control-sm">
+                  <option value="no">No</option>
+                  <option value="yes">Sí</option>
+                </select>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div id="oral-config-panel" style="display:none; margin-top:14px;">
           <div style="border:2px solid var(--primary); border-radius:12px; padding:16px; background:#fff;">
             <div class="form-grid" style="align-items:end;">
-              <div class="form-group" style="grid-column: span 2;">
+              <div class="form-group" style="grid-column: 1 / -1;">
                 <label>Dieta Hospitalària</label>
                 <select id="inp-oral-diet" class="form-control" style="font-weight:700;"></select>
-              </div>
-              <div class="form-group">
-                <label>% Ingesta Safata</label>
-                <div style="display:flex; gap:5px; flex-wrap:wrap;">
-                  <button type="button" class="btn btn-sm btn-outline" data-quick-tray-pct="0">0%</button>
-                  <button type="button" class="btn btn-sm btn-outline" data-quick-tray-pct="0.25">25%</button>
-                  <button type="button" class="btn btn-sm btn-outline" data-quick-tray-pct="0.5">50%</button>
-                  <button type="button" class="btn btn-sm btn-outline" data-quick-tray-pct="0.75">75%</button>
-                  <button type="button" class="btn btn-sm btn-outline" data-quick-tray-pct="1">100%</button>
-                </div>
               </div>
             </div>
 
@@ -1016,8 +1083,31 @@
               ✅ SÍ, Nutrició Enteral
             </button>
             <button type="button" class="decision-big-btn" id="btn-screen7-ne-no">
-              ❌ NO (Saltar a Parenteral →)
+              ❌ NO (Justificar i passar a Parenteral →)
             </button>
+          </div>
+
+          <!-- Justificació quan NO es pauta NE -->
+          <div id="ne-no-reason-panel" class="no-reason-box" style="display:none; text-align:left;">
+            <div style="font-weight:800; font-size:13px; color:#92400e; margin-bottom:8px;">Motiu pel qual NO es pauta Nutrició Enteral:</div>
+            <div class="form-grid" style="grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));">
+              <div class="form-group" style="margin:0;">
+                <label>Causa principal</label>
+                <select id="sel-ne-no-reason" class="form-control">
+                  <option value="">-- Selecciona un motiu --</option>
+                  <option value="obstruccio">Obstrucció</option>
+                  <option value="postop">Postoperatori immediat</option>
+                  <option value="altres">Altres (text lliure)</option>
+                </select>
+              </div>
+              <div class="form-group" id="wrap-ne-no-other" style="display:none; margin:0;">
+                <label>Especificar motiu</label>
+                <input type="text" id="inp-ne-no-other" class="form-control" placeholder="Especifica el motiu...">
+              </div>
+            </div>
+            <div style="margin-top:10px; display:flex; justify-content:flex-end;">
+              <button type="button" class="btn btn-sm btn-primary" id="btn-confirm-ne-no-next">Continuar a Nutrició Parenteral →</button>
+            </div>
           </div>
         </div>
 
@@ -1037,16 +1127,24 @@
 
             <div class="form-grid">
               <div class="form-group">
-                <label>Volum Pautat 24h</label>
+                <label>Hores d'infusió</label>
+                <select id="sel-ne-infusion-hours" class="form-control" style="font-weight:700;">
+                  <option value="24">24 hores (contínua)</option>
+                  <option value="21">21 hores (pausa 3h)</option>
+                  <option value="19">19 hores (pausa 5h)</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label>Volum Pautat</label>
                 <div class="input-addon">
                   <input type="number" id="inp-ne-vol" class="form-control" min="0" max="3000" step="25">
-                  <span class="addon-unit">ml/24h</span>
+                  <span class="addon-unit">ml/dia</span>
                 </div>
               </div>
               <div class="form-group">
                 <label>Velocitat Bomba</label>
                 <div class="input-addon">
-                  <input type="number" id="inp-ne-rate" class="form-control" min="0" max="150" step="1">
+                  <input type="number" id="inp-ne-rate" class="form-control" min="0" max="200" step="1">
                   <span class="addon-unit">ml/h</span>
                 </div>
               </div>
@@ -1065,9 +1163,9 @@
               </div>
             </div>
 
-            <div style="margin-top:12px; padding:10px 12px; background:#f8fafc; border:1.5px solid #99f6e4; border-radius:10px;">
+            <div class="admin-only" style="margin-top:12px; padding:10px 12px; background:#f8fafc; border:1.5px solid #99f6e4; border-radius:10px;">
               <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:8px;">
-                <strong style="font-size:12.5px; color:var(--primary-dark);">✅ Entrada REAL Administrada (24h)</strong>
+                <strong style="font-size:12.5px; color:var(--primary-dark);">✅ Entrada REAL Administrada (24h · Retrospectiu Admin)</strong>
                 <span class="badge badge-success" id="badge-ne-real-pct">100% del pautat</span>
               </div>
               <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
@@ -1190,9 +1288,9 @@
               </div>
             </div>
 
-            <div style="margin-top:12px; padding:10px 12px; background:#f8fafc; border:1.5px solid #99f6e4; border-radius:10px;">
+            <div class="admin-only" style="margin-top:12px; padding:10px 12px; background:#f8fafc; border:1.5px solid #99f6e4; border-radius:10px;">
               <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:8px;">
-                <strong style="font-size:12.5px; color:var(--primary-dark);">✅ Entrada REAL Infosa (24h)</strong>
+                <strong style="font-size:12.5px; color:var(--primary-dark);">✅ Entrada REAL Infosa (24h · Retrospectiu Admin)</strong>
                 <span class="badge badge-success" id="badge-np-real-pct">100% de la bossa</span>
               </div>
               <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
@@ -1224,74 +1322,86 @@
     </section>
 
     <!-- ================================================================== -->
-    <!-- PANTALLA 9: MONITORITZACIÓ GI I METABÒLICA                         -->
+    <!-- PANTALLA 9: MONITORITZACIÓ (9A TOLERÀNCIA GI · 9B METABÒLICA)      -->
     <!-- ================================================================== -->
     <section class="app-screen" id="screen-9">
       <div class="screen-header">
         <div>
           <span class="screen-step-tag">Pas 9 de 10</span>
-          <h2>🩺 Monitorització GI i Metabòlica</h2>
+          <h2>🩺 Monitorització</h2>
         </div>
-        <button type="button" class="btn btn-sm btn-primary" id="btn-gi-normal-quick">
+        <button type="button" class="btn btn-sm btn-primary admin-only" id="btn-gi-normal-quick">
           ✅ Tolerància GI Normal
         </button>
       </div>
 
       <div class="screen-body">
-        <!-- BLOC 1: TOLERÀNCIA GI -->
-        <div style="border:1px solid var(--border-strong); border-radius:12px; padding:14px; background:var(--surface-alt); margin-bottom:14px;">
-          <h3 style="font-size:14px; font-weight:800; color:var(--primary-dark); margin-bottom:10px;">
-            1️⃣ Tolerància Gastrointestinal
-          </h3>
-          <div class="form-grid">
-            <div class="form-group">
-              <label>Retenció (VRG)</label>
-              <div class="input-addon">
-                <input type="number" id="inp-gi-vrg" class="form-control" min="0" step="25" placeholder="0">
-                <span class="addon-unit">ml</span>
-              </div>
-            </div>
-            <div class="form-group">
-              <label>Nàusees / Vòmits</label>
-              <select id="inp-gi-vomiting" class="form-control">
-                <option value="no">No</option>
-                <option value="nausea">Nàusees</option>
-                <option value="vomiting">Vòmits</option>
-              </select>
-            </div>
-            <div class="form-group">
-              <label>Dies sense deposició</label>
-              <div class="input-addon">
-                <input type="number" id="inp-gi-constipation-days" class="form-control" min="0" max="20" step="1" placeholder="0">
-                <span class="addon-unit">dies</span>
-              </div>
-            </div>
-            <div class="form-group">
-              <label>Opiacis</label>
-              <select id="inp-gi-opioids" class="form-control">
-                <option value="false">No</option>
-                <option value="true">Sí</option>
-              </select>
-            </div>
-            <div class="form-group">
-              <label>Diarrea</label>
-              <div class="input-addon">
-                <input type="number" id="inp-gi-diarrhea-count" class="form-control" min="0" max="25" step="1" placeholder="0">
-                <span class="addon-unit">dep/24h</span>
-              </div>
-            </div>
-            <div class="form-group">
-              <label>Abdomen</label>
-              <select id="inp-gi-distension" class="form-control">
-                <option value="normal">Normal</option>
-                <option value="mild">Distensió lleu</option>
-                <option value="ileus">Ili / PIA elevada</option>
-              </select>
-            </div>
-          </div>
-          <div id="gi-protocol-alerts"></div>
+        <!-- SUB-PANTALLES DEL PAS 9 -->
+        <div class="admission-subtabs-bar" id="s9-subtabs-bar">
+          <button type="button" class="adm-subtab admin-only" id="subtab-s9-gi">🩺 9A. Tolerància GI (Retrospectiu)</button>
+          <button type="button" class="adm-subtab active" id="subtab-s9-metabolic">🧪 9B. Monitorització Metabòlica</button>
         </div>
 
+        <!-- SUB-PANTALLA 9A: TOLERÀNCIA GI (NOMÉS ADMIN) -->
+        <div id="s9-panel-gi" class="admin-only" style="display:none;">
+          <div style="border:1px solid var(--border-strong); border-radius:12px; padding:14px; background:var(--surface-alt); margin-bottom:14px;">
+            <h3 style="font-size:14px; font-weight:800; color:var(--primary-dark); margin-bottom:10px;">
+              1️⃣ Tolerància Gastrointestinal (Retrospectiu 24h)
+            </h3>
+            <div class="form-grid">
+              <div class="form-group">
+                <label>Volum Residu Gàstric (VRG) en 24h</label>
+                <div class="input-addon">
+                  <input type="number" id="inp-gi-vrg" class="form-control" min="0" step="25" placeholder="0">
+                  <span class="addon-unit">ml/24h</span>
+                </div>
+              </div>
+              <div class="form-group">
+                <label>Nàusees / Vòmits</label>
+                <select id="inp-gi-vomiting" class="form-control">
+                  <option value="no">No</option>
+                  <option value="yes">Sí</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label>Dies sense deposició</label>
+                <div class="input-addon">
+                  <input type="number" id="inp-gi-constipation-days" class="form-control" min="0" max="30" step="1" placeholder="0">
+                  <span class="addon-unit">dies</span>
+                </div>
+              </div>
+              <div class="form-group">
+                <label>Ús d'opiacis</label>
+                <select id="inp-gi-opioids" class="form-control">
+                  <option value="false">No</option>
+                  <option value="true">Sí</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label>Deposicions líquides (diarrea) en 24h</label>
+                <div class="input-addon">
+                  <input type="number" id="inp-gi-diarrhea-count" class="form-control" min="0" max="25" step="1" placeholder="0">
+                  <span class="addon-unit">dep/24h</span>
+                </div>
+              </div>
+              <div class="form-group">
+                <label>Exploració abdominal</label>
+                <select id="inp-gi-distension" class="form-control">
+                  <option value="normal">Normal</option>
+                  <option value="mild">Distensió lleu</option>
+                  <option value="ileus">Ili / PIA elevada</option>
+                </select>
+              </div>
+            </div>
+            <div id="gi-protocol-alerts"></div>
+          </div>
+          <div style="display:flex; justify-content:flex-end; margin-bottom:6px;">
+            <button type="button" class="btn btn-sm btn-soft-green" id="btn-s9-go-metabolic">Següent: Monitorització Metabòlica (9B) →</button>
+          </div>
+        </div>
+
+        <!-- SUB-PANTALLA 9B: MONITORITZACIÓ METABÒLICA -->
+        <div id="s9-panel-metabolic">
         <!-- BLOC 2: UCR + BALANÇ NITROGENAT -->
         <div style="border:1px solid var(--border-strong); border-radius:12px; padding:14px; background:#fff; margin-bottom:14px;">
           <h3 style="font-size:14px; font-weight:800; color:var(--primary-dark); margin-bottom:10px;">
@@ -1460,30 +1570,31 @@
           </div>
           <div id="weekly-labs-alerts" style="margin-top:10px;"></div>
         </div>
+        </div> <!-- Fi s9-panel-metabolic -->
       </div>
 
       <div class="screen-footer">
         <button type="button" class="btn btn-outline" id="btn-back-to-8">← Anterior</button>
         <button type="button" class="btn btn-lg btn-primary" id="btn-next-from-9">
-          Següent: Balanç i Nota SAP →
+          Següent: Balanç i Nota HC →
         </button>
       </div>
     </section>
 
     <!-- ================================================================== -->
-    <!-- PANTALLA 10: BALANÇ FINAL I NOTA SAP                               -->
+    <!-- PANTALLA 10: BALANÇ FINAL I NOTA HC                                -->
     <!-- ================================================================== -->
     <section class="app-screen" id="screen-10">
       <div class="screen-header">
         <div>
           <span class="screen-step-tag">Pas 10 de 10</span>
-          <h2 id="screen-10-title">📊 Balanç i Nota SAP</h2>
+          <h2 id="screen-10-title">📊 Balanç i Nota HC</h2>
         </div>
         <div style="display:flex; gap:6px; flex-wrap:wrap;">
-          <button type="button" class="btn btn-sm btn-outline" id="btn-open-study-from-10">🧪 Variables Estudi</button>
-          <button type="button" class="btn btn-sm btn-outline" id="btn-export-excel-10" style="border-color:#0d9488; color:#0f766e; font-weight:800;">📗 Excel Estudi (.xlsx)</button>
-          <button type="button" class="btn btn-sm btn-outline" id="btn-export-redcap-csv">📊 CSV REDCap</button>
-          <button type="button" class="btn btn-sm btn-primary" id="btn-copy-note">📋 Copiar Nota SAP</button>
+          <button type="button" class="btn btn-sm btn-outline admin-only" id="btn-open-study-from-10">🧪 Variables Estudi</button>
+          <button type="button" class="btn btn-sm btn-outline admin-only" id="btn-export-excel-10" style="border-color:#0d9488; color:#0f766e; font-weight:800;">📗 Excel Estudi (.xlsx)</button>
+          <button type="button" class="btn btn-sm btn-outline admin-only" id="btn-export-redcap-csv">📊 CSV REDCap</button>
+          <button type="button" class="btn btn-sm btn-primary" id="btn-copy-note">📋 Copiar Nota HC</button>
         </div>
       </div>
 
@@ -1523,7 +1634,7 @@
 
           <div style="border:1px solid var(--border); border-radius:10px; padding:14px; background:var(--surface-alt);">
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-              <h3 style="font-size:13.5px; font-weight:800;">📝 Nota Curs Clínic (SAP)</h3>
+              <h3 style="font-size:13.5px; font-weight:800;">📝 Nota Curs Clínic (HC)</h3>
             </div>
             <textarea id="clinical-note-textarea" class="clinical-note-box"></textarea>
           </div>
@@ -1533,11 +1644,11 @@
       <div class="screen-footer no-print">
         <button type="button" class="btn btn-outline" id="btn-back-to-9">← Anterior</button>
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
-          <button type="button" class="btn btn-lg btn-outline" id="btn-footer-next-uci">
-            ➕ Nou Dia UCI
+          <button type="button" class="btn btn-lg btn-soft-green" id="btn-footer-next-uci">
+            + Nou Dia UCI
           </button>
-          <button type="button" class="btn btn-lg btn-secondary" id="btn-footer-next-planta">
-            🏥 Nou Dia Planta
+          <button type="button" class="btn btn-lg btn-soft-green" id="btn-footer-next-planta">
+            + Nou Dia Planta
           </button>
         </div>
       </div>
@@ -1672,9 +1783,159 @@
     </div>
   </div>
 
+  <!-- MENÚ LATERAL LLISCANT (NAVEGACIÓ NETA PER MÒBIL I ESCRIPTORI) -->
+  <div class="mobile-drawer-backdrop no-print" id="mobile-drawer-backdrop">
+    <aside class="mobile-drawer-panel">
+      <div class="drawer-header">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+          <strong style="font-size:15px; color:#5eead4;">Phoenix-ICU · Menú</strong>
+          <button type="button" class="btn btn-sm modal-close-btn" id="btn-close-drawer">✕</button>
+        </div>
+        <div id="drawer-user-info"></div>
+      </div>
+      <div class="drawer-body">
+        <div class="drawer-section-title">Eines ràpides</div>
+        <button type="button" class="drawer-nav-item admin-only" id="drawer-btn-users"><span>🔐 Gestió d'Usuaris i Permisos</span><span>→</span></button>
+        <button type="button" class="drawer-nav-item admin-only" id="drawer-btn-study"><span>🧪 Estudi Pilot i Excel (.xlsx)</span><span>→</span></button>
+        <a href="foto-agent.html" class="drawer-nav-item"><span>🤖 Agent Foto-IA (NutriVision)</span><span>↗</span></a>
+        <button type="button" class="drawer-nav-item" id="drawer-btn-evolution"><span>📈 Gràfica Evolutiva</span><span>→</span></button>
+        <button type="button" class="drawer-nav-item" id="drawer-btn-catalog"><span>📖 Catàleg de Fórmules i Dietes</span><span>→</span></button>
+        <button type="button" class="drawer-nav-item" id="drawer-btn-pdf"><span>🖨️ Imprimir / Informe PDF</span><span>→</span></button>
+
+        <div class="drawer-section-title">Passos del Flux Clínic</div>
+        <div id="drawer-steps-list" style="display:flex; flex-direction:column; gap:5px;"></div>
+      </div>
+      <div class="drawer-footer">
+        <button type="button" class="btn btn-sm btn-danger-outline" id="drawer-btn-logout" style="width:100%; justify-content:center;">🚪 Canviar de perfil / Tancar sessió</button>
+      </div>
+    </aside>
+  </div>
+
+  <!-- PANTALLA D'ACCÉS PER PERFILS AUTORITZATS (AUTH GATE) -->
+  <div class="auth-gate-overlay no-print" id="auth-gate-overlay">
+    <div class="auth-card">
+      <div style="display:flex; align-items:center; gap:12px; margin-bottom:14px;">
+        <img src="favicon.svg" alt="Phoenix-ICU" style="width:44px; height:44px; border-radius:10px;">
+        <div>
+          <h2 style="font-size:18px; font-weight:900; color:#134e4a; margin:0;">Phoenix-ICU</h2>
+          <div style="font-size:12px; color:#64748b;">Accés autoritzat per perfil professional</div>
+        </div>
+      </div>
+
+      <div class="form-group" style="margin-bottom:12px;">
+        <label style="font-weight:800; font-size:12px;">Selecciona el teu perfil</label>
+        <select id="auth-role-select" class="form-control" style="font-weight:700;">
+          <option value="admin">👑 Administradora / Investigadora Principal</option>
+          <option value="metge">🩺 Metges UCI / Planta</option>
+          <option value="nutricionista">🥗 Nutricionistes</option>
+          <option value="farmacia">💊 Farmàcia</option>
+          <option value="infermeria">👩‍⚕️ Infermeria</option>
+        </select>
+      </div>
+
+      <div id="auth-admin-fields">
+        <div class="form-group" style="margin-bottom:12px;">
+          <label style="font-weight:800; font-size:12px;">PIN d'Administradora</label>
+          <input type="password" id="auth-admin-pin" class="form-control" placeholder="Introdueix el PIN (inicial: 2026)" inputmode="numeric">
+        </div>
+      </div>
+
+      <div id="auth-staff-fields" style="display:none;">
+        <div class="form-group" style="margin-bottom:10px;">
+          <label style="font-weight:800; font-size:12px;">Nom de l'usuari autoritzat</label>
+          <input type="text" id="auth-staff-name" class="form-control" placeholder="Nom exacte autoritzat per l'Administradora">
+        </div>
+        <div class="form-group" style="margin-bottom:12px;">
+          <label style="font-weight:800; font-size:12px;">Codi d'accés personal</label>
+          <input type="text" id="auth-staff-code" class="form-control" placeholder="Ex: PHX-MET-XXXXXX" style="text-transform:uppercase; font-family:monospace; font-weight:800;">
+        </div>
+        <div style="font-size:11.5px; color:#64748b; margin-bottom:12px;">
+          🔒 Només es pot accedir amb un codi o enllaç d'invitació autoritzat prèviament per l'Administradora.
+        </div>
+      </div>
+
+      <div id="auth-error-msg" class="alert-box alert-danger" style="display:none; margin-bottom:12px; font-size:12px;"></div>
+
+      <button type="button" class="btn btn-lg btn-primary" id="btn-auth-submit" style="width:100%; justify-content:center;">
+        🔓 Entrar a Phoenix-ICU
+      </button>
+    </div>
+  </div>
+
+  <!-- MODAL 4: GESTIÓ D'USUARIS I PERMISOS (NOMÉS ADMIN) -->
+  <div class="modal-backdrop" id="modal-user-mgmt">
+    <div class="modal-window">
+      <div class="modal-header">
+        <h3 style="font-size:15px;">🔐 Gestió d'Usuaris i Permisos (Administradora)</h3>
+        <button type="button" class="btn btn-sm modal-close-btn" data-close-modal="modal-user-mgmt">✕ Tancar</button>
+      </div>
+      <div class="modal-body" id="user-mgmt-modal-body"></div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-primary" data-close-modal="modal-user-mgmt" style="width:100%; justify-content:center;">✕ Tancar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 5: AVÍS RETROSPECTIU PER A L'ADMINISTRADORA EN ENTRAR -->
+  <div class="modal-backdrop" id="modal-admin-reminder">
+    <div class="modal-window" style="max-width:480px;">
+      <div class="modal-header">
+        <h3 style="font-size:15px;">⏰ Recordatori de Seguiment Retrospectiu</h3>
+        <button type="button" class="btn btn-sm modal-close-btn" data-close-modal="modal-admin-reminder">✕</button>
+      </div>
+      <div class="modal-body">
+        <p style="font-size:13.5px; color:var(--text); margin-bottom:10px;">
+          Benvinguda! Recorda revisar i completar les <strong>dades retrospectives</strong> dels pacients actius corresponents a les últimes 24 hores:
+        </p>
+        <ul style="margin:0 0 12px 18px; font-size:13px; color:var(--text-muted); line-height:1.6;">
+          <li><strong>Entrades REALS de nutrició</strong> (volum real infós d'Enteral / Parenteral i ingesta real).</li>
+          <li><strong>Monitorització de la Tolerància Gastrointestinal (9A)</strong> (VRG 24h, nàusees/vòmits, deposicions, abdomen).</li>
+          <li><strong>Monitorització Metabòlica (9B)</strong> (UCR, Balanç N, glicèmia i insulina).</li>
+        </ul>
+        <div id="admin-reminder-patients-summary"></div>
+      </div>
+      <div class="modal-footer" style="display:flex; gap:8px;">
+        <button type="button" class="btn btn-soft-green" id="btn-admin-reminder-go-s9" style="flex:1; justify-content:center;">🩺 Anar a Monitorització GI</button>
+        <button type="button" class="btn btn-primary" data-close-modal="modal-admin-reminder" style="flex:1; justify-content:center;">Entès</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 6: AFEGIR DIA PREVI / RETROSPECTIU (INCL. DIES PRE-UCI) -->
+  <div class="modal-backdrop" id="modal-add-prev-day">
+    <div class="modal-window" style="max-width:440px;">
+      <div class="modal-header">
+        <h3 style="font-size:15px;">⏪ Afegir Dia Previ (Retrospectiu / Pre-UCI)</h3>
+        <button type="button" class="btn btn-sm modal-close-btn" data-close-modal="modal-add-prev-day">✕</button>
+      </div>
+      <div class="modal-body">
+        <p style="font-size:12.5px; color:var(--text-muted); margin-bottom:12px;">
+          Afegeix un dia anterior amb informació recopilada retrospectivament (per exemple, dies d'ingrés hospitalari previs a l'entrada a UCI). Els dies s'ordenaran automàticament per data.
+        </p>
+        <div class="form-group" style="margin-bottom:10px;">
+          <label>Ubicació d'aquell dia</label>
+          <select id="sel-prev-day-loc" class="form-control">
+            <option value="PRE_UCI">🟠 Pre-UCI (Planta prèvia a UCI)</option>
+            <option value="UCI">🔴 UCI (Dia previ a UCI)</option>
+            <option value="PLANTA">🔵 Planta (Dia previ a Planta)</option>
+          </select>
+        </div>
+        <div class="form-group" style="margin-bottom:4px;">
+          <label>Data del dia</label>
+          <input type="date" id="inp-prev-day-date" class="form-control">
+        </div>
+      </div>
+      <div class="modal-footer" style="display:flex; gap:8px;">
+        <button type="button" class="btn btn-outline" data-close-modal="modal-add-prev-day" style="flex:1; justify-content:center;">Cancel·lar</button>
+        <button type="button" class="btn btn-primary" id="btn-confirm-add-prev-day" style="flex:1; justify-content:center;">+ Afegir Dia Previ</button>
+      </div>
+    </div>
+  </div>
+
   <script src="js/data.js"></script>
   <script src="js/app.js"></script>
   <script src="js/phoenix-study.js"></script>
+  <script src="js/phoenix-auth.js"></script>
   <script>
     if ("serviceWorker" in navigator) {
       window.addEventListener("load", () => {
