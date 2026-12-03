@@ -99,7 +99,9 @@
             projectId: (parsed.projectId || "").trim(),
             apiKey: (parsed.apiKey || "").trim(),
             collection: (parsed.collection || "phoenix_patients").trim(),
-            studySalt: (parsed.studySalt || DEFAULT_SALT).trim()
+            studySalt: (parsed.studySalt || DEFAULT_SALT).trim(),
+            authEmail: (parsed.authEmail || "").trim(),
+            authPassword: (parsed.authPassword || "").trim()
           };
         }
       }
@@ -109,7 +111,9 @@
       projectId: "",
       apiKey: "",
       collection: "phoenix_patients",
-      studySalt: DEFAULT_SALT
+      studySalt: DEFAULT_SALT,
+      authEmail: "",
+      authPassword: ""
     };
   }
 
@@ -451,14 +455,58 @@
   }
 
   // =========================================================================
-  // 5. CANAL 1: FIREBASE FIRESTORE REST API (EUROPA · ZERO DEPENDÈNCIES)
+  // 5. CANAL 1: FIREBASE AUTH + FIRESTORE REST API (EUROPA · ZERO DEPENDÈNCIES)
   // =========================================================================
+  const FB_TOKEN_CACHE_KEY = "phoenix_fb_id_token_cache_v1";
+
+  async function getFirebaseIdToken(cfg) {
+    try {
+      const cachedRaw = sessionStorage.getItem(FB_TOKEN_CACHE_KEY);
+      if (cachedRaw) {
+        const c = JSON.parse(cachedRaw);
+        if (c && c.token && c.apiKey === cfg.apiKey && c.authEmail === (cfg.authEmail || "") && Date.now() < (c.expAt || 0) - 60000) {
+          return c.token;
+        }
+      }
+    } catch (e) {}
+
+    let endpoint;
+    let bodyObj;
+    if (cfg.authEmail && cfg.authPassword) {
+      endpoint = `https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${encodeURIComponent(cfg.apiKey)}`;
+      bodyObj = { email: cfg.authEmail, password: cfg.authPassword, returnSecureToken: true };
+    } else {
+      endpoint = `https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=${encodeURIComponent(cfg.apiKey)}`;
+      bodyObj = { returnSecureToken: true };
+    }
+
+    const res = await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(bodyObj)
+    });
+    if (!res.ok) {
+      const txt = await res.text();
+      throw new Error(`Error Firebase Auth (HTTP ${res.status}): comprova que has activat Email/Contrasenya o Anònim a Firebase Authentication. Detall: ${txt.slice(0, 130)}`);
+    }
+    const data = await res.json();
+    const token = data.idToken;
+    const expiresInSec = Number(data.expiresIn) || 3500;
+    try {
+      sessionStorage.setItem(
+        FB_TOKEN_CACHE_KEY,
+        JSON.stringify({ token, apiKey: cfg.apiKey, authEmail: cfg.authEmail || "", expAt: Date.now() + expiresInSec * 1000 })
+      );
+    } catch (e) {}
+    return token;
+  }
+
   function firestoreBaseUrl(cfg) {
     return `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(cfg.projectId)}/databases/(default)/documents/${encodeURIComponent(cfg.collection || "phoenix_patients")}`;
   }
 
   function docKeyForPatient(anonPatient) {
-    // Clau de document determinista: si té nhcHash -> "nhc_<20 chars>" (evita duplicats a nivell de base de dades!)
+    // Clau de document determinista: si té nhcHash -> "nhc_<24 chars>" (evita duplicats a nivell de base de dades!)
     // Si no té NHC -> codi PHX-XXX
     if (anonPatient.nhcHash) {
       return `nhc_${anonPatient.nhcHash.slice(0, 24)}`;
@@ -487,9 +535,11 @@
     }
   }
 
-  async function pullAllFromFirebase(cfg) {
+  async function pullAllFromFirebase(cfg, idToken) {
     const url = `${firestoreBaseUrl(cfg)}?pageSize=200&key=${encodeURIComponent(cfg.apiKey)}`;
-    const res = await fetch(url);
+    const res = await fetch(url, {
+      headers: idToken ? { Authorization: `Bearer ${idToken}` } : {}
+    });
     if (!res.ok) {
       const txt = await res.text();
       throw new Error(`Firebase HTTP ${res.status}: ${txt.slice(0, 140)}`);
@@ -499,17 +549,19 @@
     return docs.map(fromFirestoreDoc).filter(Boolean);
   }
 
-  async function pushOneToFirebase(cfg, anonPatient) {
+  async function pushOneToFirebase(cfg, anonPatient, idToken) {
     const docId = docKeyForPatient(anonPatient);
     const url = `${firestoreBaseUrl(cfg)}/${encodeURIComponent(docId)}?key=${encodeURIComponent(cfg.apiKey)}`;
+    const headers = { "Content-Type": "application/json" };
+    if (idToken) headers.Authorization = `Bearer ${idToken}`;
     const res = await fetch(url, {
       method: "PATCH",
-      headers: { "Content-Type": "application/json" },
+      headers,
       body: JSON.stringify(toFirestoreDoc(anonPatient))
     });
     if (!res.ok) {
       const txt = await res.text();
-      throw new Error(`Error pujant ${anonPatient.studyCode} (HTTP ${res.status}): ${txt.slice(0, 120)}`);
+      throw new Error(`Error pujant ${anonPatient.studyCode} (HTTP ${res.status}): ${txt.slice(0, 140)}`);
     }
     return true;
   }
@@ -538,9 +590,10 @@
     }
 
     try {
-      setSyncPill("syncing", "⏳ Sincronitzant...");
+      setSyncPill("syncing", "⏳ Autenticant i sincronitzant...");
+      const idToken = await getFirebaseIdToken(cfg);
       // 1. Baixar i fusionar tots els pacients remots primer (evita duplicats i sobreescriptures!)
-      const remoteList = await pullAllFromFirebase(cfg);
+      const remoteList = await pullAllFromFirebase(cfg, idToken);
       const mergeStats = mergePatientListIntoState(remoteList);
 
       // 2. Pujar els registres fusionats i estrictament pseudoanonimitzats
@@ -552,7 +605,7 @@
         // No pujar pacients buits sense edat ni sexe
         if (!p.sex && !p.age && !p.nhcHash) continue;
         const anon = stripPiiForSync(p, locals);
-        await pushOneToFirebase(cfg, anon);
+        await pushOneToFirebase(cfg, anon, idToken);
         pushed++;
       }
 
@@ -698,7 +751,9 @@
           projectId: decoded.projectId,
           apiKey: decoded.apiKey,
           collection: decoded.collection || "phoenix_patients",
-          studySalt: decoded.studySalt || DEFAULT_SALT
+          studySalt: decoded.studySalt || DEFAULT_SALT,
+          authEmail: decoded.authEmail || "",
+          authPassword: decoded.authPassword || ""
         });
         if (window.history && window.history.replaceState) {
           window.history.replaceState({}, document.title, window.location.pathname);
@@ -794,7 +849,7 @@
       // Pestanya Configuració Firebase (Només Admin)
       body.innerHTML = `
         <div style="background:#fff; border:1px solid #cbd5e1; border-radius:10px; padding:12px; margin-bottom:12px;">
-          <div style="font-weight:800; font-size:13px; color:#115e59; margin-bottom:8px;">⚙️ Configuració Firebase Firestore (Europa · Pla Gratuït Spark)</div>
+          <div style="font-weight:800; font-size:13px; color:#115e59; margin-bottom:8px;">⚙️ Configuració Firebase Auth + Firestore (Europa · Pla Gratuït Spark)</div>
           <div class="form-grid" style="grid-template-columns:repeat(auto-fit, minmax(200px, 1fr));">
             <div class="form-group" style="margin:0;">
               <label style="font-size:11.5px;">Firebase Project ID</label>
@@ -805,28 +860,38 @@
               <input type="text" id="inp-fb-apikey" class="form-control form-control-sm" value="${cfg.apiKey}" placeholder="AIzaSy...">
             </div>
             <div class="form-group" style="margin:0;">
+              <label style="font-size:11.5px;">Email Firebase Auth (recomanat)</label>
+              <input type="email" id="inp-fb-email" class="form-control form-control-sm" value="${cfg.authEmail || ""}" placeholder="equip@phoenix-icu.local (buit = Anònim)">
+            </div>
+            <div class="form-group" style="margin:0;">
+              <label style="font-size:11.5px;">Contrasenya Firebase Auth</label>
+              <input type="password" id="inp-fb-pass" class="form-control form-control-sm" value="${cfg.authPassword || ""}" placeholder="••••••••">
+            </div>
+            <div class="form-group" style="margin:0;">
               <label style="font-size:11.5px;">Col·lecció Firestore</label>
               <input type="text" id="inp-fb-coll" class="form-control form-control-sm" value="${cfg.collection || "phoenix_patients"}">
             </div>
             <div class="form-group" style="margin:0;">
-              <label style="font-size:11.5px;">Clau secreta de Hash NHC (mateixa a tots els dispositius)</label>
+              <label style="font-size:11.5px;">Clau secreta Hash NHC (mateixa a tots)</label>
               <input type="text" id="inp-fb-salt" class="form-control form-control-sm" value="${cfg.studySalt}">
             </div>
           </div>
           <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:12px;">
             <button type="button" class="btn btn-sm btn-primary" id="btn-save-fb-cfg">💾 Desar i Activar Núvol</button>
-            <button type="button" class="btn btn-sm btn-soft-green" id="btn-copy-sync-setup-link">🔗 Copiar enllaç configuració per a altres dispositius</button>
-            <button type="button" class="btn btn-sm btn-danger-outline" id="btn-disable-fb-cfg">Desactivar Núvol</button>
+            <button type="button" class="btn btn-sm btn-soft-green" id="btn-copy-sync-setup-link">🔗 Copiar enllaç per a altres dispositius</button>
+            <button type="button" class="btn btn-sm btn-outline" id="btn-copy-fb-rules">🛡️ Copiar Regles firestore.rules</button>
+            <button type="button" class="btn btn-sm btn-danger-outline" id="btn-disable-fb-cfg">Desactivar</button>
           </div>
         </div>
 
         <div style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:10px; padding:12px; font-size:12px; color:#334155;">
-          <strong style="color:#0f172a;">📋 Guia ràpida (4 passos) per crear la base de dades gratuïta a Europa (RGPD):</strong>
+          <strong style="color:#0f172a;">📋 Guia ràpida (5 passos) per crear la base de dades blindada a Europa (RGPD):</strong>
           <ol style="margin:6px 0 0 18px; line-height:1.6;">
             <li>Entra a <strong>console.firebase.google.com</strong> i crea un projecte (ex. <code>phoenix-icu-humt</code>).</li>
-            <li>Ves a <strong>Firestore Database → Crear base de dades</strong> i selecciona ubicació <strong>eur3 (europe-west / Europa)</strong>.</li>
-            <li>A <strong>Configuració del projecte → Les teves apps (Web)</strong>, copia el <code>projectId</code> i l'<code>apiKey</code> i enganxa'ls a dalt.</li>
-            <li>Prem <strong>Copiar enllaç configuració</strong> i obre'l als altres ordinadors/iPads: quedaran vinculats a l'instant amb la mateixa clau de hash!</li>
+            <li>Ves a <strong>Authentication → Mètode d'inici de sessió</strong> i activa <strong>Correu electrònic / Contrasenya</strong> (crea un compte d'equip a <em>Usuaris</em>) o bé <strong>Anònim</strong>.</li>
+            <li>Ves a <strong>Firestore Database → Crear base de dades</strong>, selecciona ubicació <strong>eur3 (Europa)</strong> i a la pestanya <strong>Regles</strong> enganxa les regles del botó <strong>🛡️ Copiar Regles firestore.rules</strong>.</li>
+            <li>A <strong>Configuració del projecte → Les teves apps (Web)</strong>, copia el <code>projectId</code> i l'<code>apiKey</code> i desa'ls aquí dalt.</li>
+            <li>Prem <strong>🔗 Copiar enllaç per a altres dispositius</strong> per vincular la resta d'ordinadors/iPads a l'instant!</li>
           </ol>
         </div>
       `;
@@ -834,16 +899,54 @@
       document.getElementById("btn-save-fb-cfg")?.addEventListener("click", () => {
         const projectId = (document.getElementById("inp-fb-project")?.value || "").trim();
         const apiKey = (document.getElementById("inp-fb-apikey")?.value || "").trim();
+        const authEmail = (document.getElementById("inp-fb-email")?.value || "").trim();
+        const authPassword = (document.getElementById("inp-fb-pass")?.value || "").trim();
         const collection = (document.getElementById("inp-fb-coll")?.value || "phoenix_patients").trim();
         const studySalt = (document.getElementById("inp-fb-salt")?.value || DEFAULT_SALT).trim();
         if (!projectId || !apiKey) {
           alert("⚠️ Cal introduir el Project ID i la Web API Key de Firebase.");
           return;
         }
-        saveSyncConfig({ enabled: true, projectId, apiKey, collection, studySalt });
+        try { sessionStorage.removeItem(FB_TOKEN_CACHE_KEY); } catch (e) {}
+        saveSyncConfig({ enabled: true, projectId, apiKey, authEmail, authPassword, collection, studySalt });
         syncModalTab = "sync";
         renderSyncModal();
         syncWithFirebaseNow(false);
+      });
+
+      document.getElementById("btn-copy-fb-rules")?.addEventListener("click", () => {
+        const rulesSnippet = `rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() { return request.auth != null; }
+    function isAdmin() { return isAuthenticated() && ('admin' in request.auth.token) && request.auth.token.admin == true; }
+    function hasOnlyAllowedFields(fields) { return request.resource.data.keys().hasOnly(fields); }
+    function hasRequiredFields(fields) { return request.resource.data.keys().hasAll(fields); }
+    function isValidListLimit(maxLimit) { return request.query.limit is int && request.query.limit > 0 && request.query.limit <= maxLimit; }
+    function isValidPatientDocId(docId) { return docId is string && (docId.matches('^nhc_[0-9a-f]{24}$') || docId.matches('^id_PHX-[0-9]{3,6}$')); }
+    function isValidRecordId(v) { return v is string && v.size() >= 7 && v.size() <= 10 && v.matches('^PHX-[0-9]{3,6}$'); }
+    function isValidNhcHash(v) { return v is string && (v == '' || (v.size() == 64 && v.matches('^[0-9a-f]{64}$'))); }
+    function isDocIdConsistentWithData(docId, data) { return !docId.matches('^nhc_[0-9a-f]{24}$') || (data.nhc_hash.size() == 64 && docId == ('nhc_' + data.nhc_hash[0:24])); }
+    function isValidUpdatedAt(v) { return v is string && v.size() >= 10 && v.size() <= 40 && v.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}(T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\\\.[0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})?)?$'); }
+    function isValidPayloadJson(v) { return v is string && v.size() >= 2 && v.size() <= 250000 && v.toUtf8().size() >= 2 && v.toUtf8().size() <= 250000 && v[0:1] == '{' && v[v.size() - 1 : v.size()] == '}'; }
+    function isNhcHashImmutableOnUpdate() { return !('nhc_hash' in resource.data) || resource.data.nhc_hash == '' || request.resource.data.nhc_hash == resource.data.nhc_hash; }
+    function isValidPhoenixPatient(docId, data) {
+      let allowedFields = ['record_id', 'nhc_hash', 'updated_at', 'payload_json'];
+      return isValidPatientDocId(docId) && hasOnlyAllowedFields(allowedFields) && hasRequiredFields(allowedFields) && isValidRecordId(data.record_id) && isValidNhcHash(data.nhc_hash) && isDocIdConsistentWithData(docId, data) && isValidUpdatedAt(data.updated_at) && isValidPayloadJson(data.payload_json);
+    }
+    match /phoenix_patients/{docId} {
+      allow get: if isAuthenticated() && isValidPatientDocId(docId);
+      allow list: if isAuthenticated() && isValidListLimit(250);
+      allow create: if isAuthenticated() && isValidPhoenixPatient(docId, request.resource.data);
+      allow update: if isAuthenticated() && isValidPhoenixPatient(docId, request.resource.data) && isNhcHashImmutableOnUpdate();
+      allow delete: if isAdmin();
+    }
+    match /{document=**} { allow read, write: if false; }
+  }
+}`;
+        navigator.clipboard?.writeText(rulesSnippet).then(() => {
+          alert("✅ Regles blindades firestore.rules copiades! Enganxa-les a Firebase Console → Firestore → Regles i prem Publicar.");
+        });
       });
 
       document.getElementById("btn-disable-fb-cfg")?.addEventListener("click", () => {
@@ -860,7 +963,16 @@
           alert("Primer desa el Project ID i la Web API Key.");
           return;
         }
-        const payload = btoa(JSON.stringify({ projectId: cur.projectId, apiKey: cur.apiKey, collection: cur.collection, studySalt: cur.studySalt }));
+        const payload = btoa(
+          JSON.stringify({
+            projectId: cur.projectId,
+            apiKey: cur.apiKey,
+            authEmail: cur.authEmail || "",
+            authPassword: cur.authPassword || "",
+            collection: cur.collection,
+            studySalt: cur.studySalt
+          })
+        );
         const link = `${window.location.origin}${window.location.pathname}?synccfg=${encodeURIComponent(payload)}`;
         navigator.clipboard?.writeText(link).then(() => {
           alert("✅ Enllaç de configuració copiat! Obre'l en un altre dispositiu per vincular-lo automàticament.");
