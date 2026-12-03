@@ -1,0 +1,13 @@
+{
+  "indexes": [
+    {
+      "collectionGroup": "phoenix_patients",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "nhc_hash", "order": "ASCENDING" },
+        { "fieldPath": "updated_at", "order": "DESCENDING" }
+      ]
+    }
+  ],
+  "fieldOverrides": []
+}
