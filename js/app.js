@@ -17,7 +17,9 @@
       dayNumber,
       date: dateStr || new Date().toISOString().slice(0, 10),
       location: location || "UCI",
-      phaseLabel: phaseLabel || `Dia ${dayNumber} ${location}`,
+      clinicalPhase: location === "PLANTA" ? "estable" : "aguda",
+      phaseLabel: phaseLabel || (location === "PRE_UCI" ? "Pre-UCI (Planta)" : `Dia ${dayNumber} ${location}`),
+      isRetrospective: false,
       actualWeightKg: weightKg || 75,
       // Estat de les pantalles d'aquest dia
       currentScreen: 4, // Quan la valoració d'ingrés ja està guardada, cada dia s'obre a la Pantalla 4 (Objectius)
@@ -25,6 +27,19 @@
       oralEvaluated: false,
       neEvaluated: false,
       npEvaluated: false,
+      // Motius justificació NO i Estudi de Disfàgia
+      oralNoReason: "",
+      oralNoReasonOther: "",
+      dysphagiaStudy: "no",
+      mecvvLiquids: "",
+      mecvvNectar: "",
+      mecvvPudding: "",
+      logopediaEval: "no",
+      feesEval: "no",
+      neNoReason: "",
+      neNoReasonOther: "",
+      neInfusionHours: 24,
+      monitoringSubtab: "metabolic",
       // Pantalla 3: Objectius
       energyMethod: "weight",
       kcalPerKgTarget: location === "PLANTA" ? 25 : 20,
@@ -121,6 +136,8 @@
     if (typeof d.phaseLabel === "string" && d.phaseLabel.includes(" - Fase Anabòlica")) {
       d.phaseLabel = d.phaseLabel.replace(" - Fase Anabòlica", "");
     }
+    if (d.giVomiting === "nausea" || d.giVomiting === "vomiting") d.giVomiting = "yes";
+    if (![24, 21, 19].includes(Number(d.neInfusionHours))) d.neInfusionHours = 24;
     if (!Array.isArray(d.weeklyGly) || d.weeklyGly.length !== 6) d.weeklyGly = blank.weeklyGly;
     if (!window.HUMT_DATA.enteralFormulas.some((f) => f.id === d.neFormulaId)) {
       d.neFormulaId = window.HUMT_DATA.enteralFormulas[0].id;
@@ -150,6 +167,7 @@
       admissionPhosphateMgDl: 2.8,
       diabetes: false,
       dysphagia: false,
+      antecedents: [],
       // Escales de Risc Nutricional (NRS-2002 & NUTRIC)
       nrsNutritionalScore: 0,
       nrsDiseaseScore: 3,
@@ -375,8 +393,8 @@
     const lipidsTargetG = workWeight * (Number(day.lipidsPerKgTarget) || 1.0);
     const maxSafeGlucoseG = (4.5 * workWeight * 1440) / 1000;
 
-    // Aports No Nutricionals (En Planta només es calcula el Sèrum Glucosat)
-    const isPlanta = day.location === "PLANTA";
+    // Aports No Nutricionals (En Planta/Pre-UCI es calculen Sèrum Glucosat i Lactulosa)
+    const isPlanta = day.location === "PLANTA" || day.location === "PRE_UCI";
     const sgConc = Number(day.sgConcentration) || 0.05;
     const sgVol = Number(day.sgVolumeMl) || 0;
     const sgGlucoseG = sgConc * sgVol;
@@ -389,7 +407,7 @@
     const citrateVol = isPlanta ? 0 : Number(day.citrateVolumeMl) || 0;
     const citrateKcal = (citrateVol * 12) / 100;
 
-    const lactuloseUnits = isPlanta ? 0 : Number(day.lactuloseUnits) || 0;
+    const lactuloseUnits = Number(day.lactuloseUnits) || 0;
     const lactuloseGlucoseG = lactuloseUnits * 10;
     const lactuloseKcal = lactuloseGlucoseG * 4;
 
@@ -550,9 +568,11 @@
     const freeWaterVol = day.neActive ? Number(day.freeWaterMl) || 0 : 0;
     const neDeliveryPct = nePrescribedVol > 0 ? (neActualVol / nePrescribedVol) * 100 : day.neActive ? 100 : 0;
 
+    const neHours = [24, 21, 19].includes(Number(day.neInfusionHours)) ? Number(day.neInfusionHours) : 24;
     const ne = {
       active: Boolean(day.neActive),
       formula,
+      infusionHours: neHours,
       prescribedVolumeMl: nePrescribedVol,
       prescribedKcal: formula ? (formula.per100ml.kcal * nePrescribedVol) / 100 : 0,
       prescribedProteinG: formula ? (formula.per100ml.protein * nePrescribedVol) / 100 : 0,
@@ -563,8 +583,8 @@
       carbsG: formula ? (formula.per100ml.carbs * neActualVol) / 100 : 0,
       lipidsG: formula ? (formula.per100ml.lipids * neActualVol) / 100 : 0,
       fiberG: formula ? (formula.per100ml.fiber * neActualVol) / 100 : 0,
-      rateMlHr24: nePrescribedVol / 24,
-      actualRateMlHr24: neActualVol / 24,
+      rateMlHr24: nePrescribedVol / neHours,
+      actualRateMlHr24: neActualVol / neHours,
       deliveryPct: neDeliveryPct
     };
 
@@ -751,7 +771,10 @@
     }
 
     if (!patient._manualNutricComorb) {
-      patient.nutricComorbidities = patient.diabetes || patient.dysphagia ? 1 : 0;
+      const antCount = Array.isArray(patient.antecedents)
+        ? patient.antecedents.filter((x) => x && x !== "none").length
+        : (patient.diabetes ? 1 : 0) + (patient.dysphagia ? 1 : 0);
+      patient.nutricComorbidities = antCount >= 2 ? 1 : 0;
     }
 
     if (!patient._manualGlimAcute) {
@@ -1145,11 +1168,13 @@
       chipsEl.innerHTML = patient.days
         .map((d, idx) => {
           const isAct = idx === patient.activeDayIndex;
-          const locDot = d.location === "UCI" ? "uci" : "planta";
+          const locDot = d.location === "UCI" ? "uci" : d.location === "PRE_UCI" ? "preuci" : "planta";
+          const locLbl = d.location === "PRE_UCI" ? "Pre-UCI" : d.location;
+          const retroTag = d.isRetrospective ? "⏪ " : "";
           return `
             <button type="button" class="day-chip ${isAct ? "active" : ""}" data-day-idx="${idx}">
               <span class="loc-dot ${locDot}"></span>
-              Dia ${d.dayNumber} · ${d.location} (${d.date || ""})
+              ${retroTag}Dia ${d.dayNumber} · ${locLbl} (${d.date || ""})
             </button>
           `;
         })
@@ -1242,7 +1267,7 @@
       },
       {
         num: 10,
-        label: "10. Balanç i SAP",
+        label: "10. Balanç i HC",
         sub: s4Done ? `${fmt(m.totals.kcalAdequacyPct, 0)}% Kcal` : "Resum",
         unlocked: s4Done,
         done: day.currentScreen === 10
@@ -1285,7 +1310,32 @@
   // =========================================================================
   // PANTALLA 1: INTRODUCCIÓ D'UN MALALT
   // =========================================================================
+  const ANTECEDENT_LABELS = {
+    diabetes: "🍬 Diabetis Mellitus / Hiperglicèmia",
+    obesity: "⚖️ Obesitat (IMC ≥ 30)",
+    cancer: "🎗️ Càncer actiu / Neoplàsia",
+    dysphagia: "🥤 Disfàgia prèvia",
+    ckd: "🫘 Malaltia renal crònica (3-5)",
+    liver: "🫀 Hepatopatia / Cirrosi",
+    copd: "🫁 MPOC / Resp. crònica",
+    hf: "❤️ Insuficiència cardíaca",
+    immuno: "🛡️ Immunosupressió",
+    malnutrition: "📉 Desnutrició prèvia",
+    none: "✅ Cap antecedent rellevant"
+  };
+
+  function syncAntecedentsFlags(patient) {
+    if (!Array.isArray(patient.antecedents)) {
+      patient.antecedents = [];
+      if (patient.diabetes) patient.antecedents.push("diabetes");
+      if (patient.dysphagia) patient.antecedents.push("dysphagia");
+    }
+    patient.diabetes = patient.antecedents.includes("diabetes");
+    patient.dysphagia = patient.antecedents.includes("dysphagia");
+  }
+
   function renderScreen1Patient(patient, day, m) {
+    syncAntecedentsFlags(patient);
     setVal("inp-patient-name", patient.name || "");
     setVal("inp-patient-nhc", patient.nhc || "");
     setVal("inp-patient-sex", patient.sex || "");
@@ -1300,8 +1350,34 @@
     document.querySelectorAll('[data-sync-select="inp-patient-initial-loc"]').forEach((btn) => {
       btn.classList.toggle("active", btn.getAttribute("data-val") === (day.location || "UCI"));
     });
-    document.getElementById("btn-toggle-diabetes")?.classList.toggle("active", Boolean(patient.diabetes));
-    document.getElementById("btn-toggle-dysphagia")?.classList.toggle("active", Boolean(patient.dysphagia));
+
+    const chipsBox = document.getElementById("antecedents-chips-container");
+    if (chipsBox) {
+      if (!patient.antecedents.length) {
+        chipsBox.innerHTML = `<span style="font-size:12px; color:var(--text-light);">Cap antecedent seleccionat.</span>`;
+      } else {
+        chipsBox.innerHTML = patient.antecedents
+          .map(
+            (key) => `
+            <span class="antecedent-chip">
+              ${ANTECEDENT_LABELS[key] || key}
+              <button type="button" data-remove-antecedent="${key}" title="Eliminar">✕</button>
+            </span>
+          `
+          )
+          .join("");
+        chipsBox.querySelectorAll("[data-remove-antecedent]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const k = btn.getAttribute("data-remove-antecedent");
+            patient.antecedents = patient.antecedents.filter((x) => x !== k);
+            syncAntecedentsFlags(patient);
+            delete patient._manualNutricComorb;
+            saveState();
+            renderAll();
+          });
+        });
+      }
+    }
   }
 
   // =========================================================================
@@ -1577,10 +1653,12 @@
   // PANTALLA 4: OBJECTIUS NUTRICIONALS DEL DIA
   // =========================================================================
   function renderScreen4Objectives(patient, day, m) {
+    const locTitle = day.location === "PRE_UCI" ? "Pre-UCI" : day.location;
     const titleEl = document.getElementById("screen-4-title");
-    if (titleEl) titleEl.textContent = `🎯 Objectius · Dia ${day.dayNumber} (${day.location})`;
+    if (titleEl) titleEl.textContent = `🎯 Objectius · Dia ${day.dayNumber} (${locTitle})`;
 
     setVal("inp-day-location", day.location);
+    setVal("inp-day-clinical-phase", day.clinicalPhase || "aguda");
     setVal("inp-day-phase", day.phaseLabel || "");
     setVal("inp-day-date", day.date || "");
     setVal("inp-actual-weight", day.actualWeightKg);
@@ -1596,46 +1674,43 @@
     document.getElementById("ic-kcal-group").style.display = isIC ? "flex" : "none";
     document.getElementById("ic-pct-group").style.display = isIC ? "flex" : "none";
 
-    // Ressaltar la targeta visual de plantilla activa
-    const presetMap = {
-      refeed_d1: 10,
-      uci_early: 15,
-      uci_stable: 20,
-      uci_trrc: 25,
-      planta_anabolic: 30
-    };
-    document.querySelectorAll(".visual-preset-card").forEach((card) => {
-      const k = card.getAttribute("data-preset-phase");
-      card.classList.toggle("active", !isIC && Number(day.kcalPerKgTarget) === presetMap[k]);
-    });
-
     setVal("disp-work-weight-day", fmt(m.anthropometry.workWeight, 1));
     const wwTag = document.getElementById("disp-work-weight-tag");
     if (wwTag) wwTag.textContent = m.anthropometry.isObeseAdjusted ? "kg (Ajustat)" : "kg";
+
+    // Rang de seguretat dels 4 requadres (Verd = dins de rang segur · Vermell = excedit)
+    const kcalKg = Number(day.kcalPerKgTarget) || 0;
+    const protKg = Number(day.proteinPerKgTarget) || 0;
+    const lipKg = Number(day.lipidsPerKgTarget) || 0;
+    const maxKcalKgSafe = m.refeedingRisk ? 15 : day.location === "UCI" && day.clinicalPhase === "aguda" ? 25 : 35;
+    const energySafe = isIC ? Number(day.icPercentTarget) <= 110 : kcalKg >= 10 && kcalKg <= maxKcalKgSafe;
+    const protSafe = protKg >= 0.8 && protKg <= 2.0;
+    const lipSafe = lipKg > 0 && lipKg <= 1.5;
+    const glucSafe = m.totals.glucoseOxidationRateMgKgMin <= 5 && m.totals.carbsG <= m.targets.maxSafeGlucoseG + 0.1;
 
     const targetsBox = document.getElementById("targets-calculated-summary");
     if (targetsBox) {
       targetsBox.innerHTML = `
         <div class="calc-results-grid">
-          <div class="calc-stat-box highlight">
-            <div class="stat-title">⚡ OBJECTIU ENERGIA</div>
+          <div class="calc-stat-box ${energySafe ? "safe-ok" : "safe-danger"}">
+            <div class="stat-title">${energySafe ? "✅" : "⚠️"} OBJECTIU ENERGIA</div>
             <div class="stat-num">${fmt(m.targets.energyKcal, 0)} kcal</div>
-            <div class="stat-formula">${isIC ? `${day.icPercentTarget}% CI` : `${day.kcalPerKgTarget} kcal/kg × ${fmt(m.anthropometry.workWeight, 1)} kg`}</div>
+            <div class="stat-formula">${isIC ? `${day.icPercentTarget}% CI (≤110%)` : `${day.kcalPerKgTarget} kcal/kg (rang 10–${maxKcalKgSafe})`}</div>
           </div>
-          <div class="calc-stat-box highlight">
-            <div class="stat-title">🥩 OBJECTIU PROTEÏNES</div>
+          <div class="calc-stat-box ${protSafe ? "safe-ok" : "safe-danger"}">
+            <div class="stat-title">${protSafe ? "✅" : "⚠️"} OBJECTIU PROTEÏNES</div>
             <div class="stat-num">${fmt(m.targets.proteinG, 1)} g</div>
-            <div class="stat-formula">${day.proteinPerKgTarget} g/kg (${fmt(m.targets.proteinG / 6.25, 1)} g N)</div>
+            <div class="stat-formula">${day.proteinPerKgTarget} g/kg (rang 0,8–2,0) · ${fmt(m.targets.proteinG / 6.25, 1)} g N</div>
           </div>
-          <div class="calc-stat-box">
-            <div class="stat-title">💧 LÍPIDS MÀX.</div>
+          <div class="calc-stat-box ${lipSafe ? "safe-ok" : "safe-danger"}">
+            <div class="stat-title">${lipSafe ? "✅" : "⚠️"} LÍPIDS MÀX.</div>
             <div class="stat-num">${fmt(m.targets.lipidsG, 1)} g</div>
-            <div class="stat-formula">${day.lipidsPerKgTarget} g/kg</div>
+            <div class="stat-formula">${day.lipidsPerKgTarget} g/kg (segur ≤ 1,5 g/kg)</div>
           </div>
-          <div class="calc-stat-box">
-            <div class="stat-title">🍬 GLUCOSA MÀX.</div>
+          <div class="calc-stat-box ${glucSafe ? "safe-ok" : "safe-danger"}">
+            <div class="stat-title">${glucSafe ? "✅" : "⚠️"} GLUCOSA MÀX.</div>
             <div class="stat-num">${fmt(m.targets.maxSafeGlucoseG, 0)} g</div>
-            <div class="stat-formula">≤ 5 mg/kg/min</div>
+            <div class="stat-formula">${glucSafe ? "Dins rang (≤ 5 mg/kg/min)" : `EXCEDEIX: ${fmt(m.totals.glucoseOxidationRateMgKgMin, 2)} mg/kg/min`}</div>
           </div>
         </div>
       `;
@@ -1653,11 +1728,11 @@
   ];
 
   function renderScreen5NonNutr(patient, day, m) {
-    const isPlanta = day.location === "PLANTA";
+    const isPlanta = day.location === "PLANTA" || day.location === "PRE_UCI";
     const titleEl = document.getElementById("screen-5-title");
     if (titleEl) {
       titleEl.textContent = isPlanta
-        ? "💧 Sèrum Glucosat (Planta)"
+        ? "💧 Sèrum Glucosat i Lactulosa (Planta)"
         : "💉 Calòrics No Nutricionals";
     }
     document.querySelectorAll(".uci-only-nonnutr").forEach((tr) => {
@@ -1992,6 +2067,27 @@ Respon ÚNICAMENT amb un objecte JSON vàlid amb aquest format exacte:
 
     document.getElementById("btn-screen6-oral-yes")?.classList.toggle("selected-yes", Boolean(day.oralActive));
     document.getElementById("btn-screen6-oral-no")?.classList.toggle("selected-no", !day.oralActive && day.oralEvaluated);
+
+    // Panell de justificació quan NO pot fer Via Oral
+    const noReasonPanel = document.getElementById("oral-no-reason-panel");
+    if (noReasonPanel) {
+      const showNo = !day.oralActive && Boolean(day.oralEvaluated);
+      noReasonPanel.style.display = showNo ? "block" : "none";
+      setVal("sel-oral-no-reason", day.oralNoReason || "");
+      setVal("inp-oral-no-other", day.oralNoReasonOther || "");
+      const wrapOther = document.getElementById("wrap-oral-no-other");
+      if (wrapOther) wrapOther.style.display = day.oralNoReason === "altres" ? "flex" : "none";
+    }
+
+    // Estudi de Disfàgia (sempre accessible a Pantalla 6)
+    setVal("sel-dysphagia-study", day.dysphagiaStudy || "no");
+    setVal("sel-mecvv-liquids", day.mecvvLiquids || "");
+    setVal("sel-mecvv-nectar", day.mecvvNectar || "");
+    setVal("sel-mecvv-pudding", day.mecvvPudding || "");
+    setVal("sel-logopedia-eval", day.logopediaEval || "no");
+    setVal("sel-fees-eval", day.feesEval || "no");
+    const dysDetails = document.getElementById("dysphagia-study-details");
+    if (dysDetails) dysDetails.style.display = day.dysphagiaStudy === "yes" ? "block" : "none";
 
     const panel = document.getElementById("oral-config-panel");
     panel.style.display = day.oralActive ? "block" : "none";
@@ -2339,6 +2435,16 @@ Respon ÚNICAMENT amb un objecte JSON vàlid amb aquest format exacte:
     document.getElementById("btn-screen7-ne-yes")?.classList.toggle("selected-yes", Boolean(day.neActive));
     document.getElementById("btn-screen7-ne-no")?.classList.toggle("selected-no", !day.neActive && day.neEvaluated);
 
+    const neNoPanel = document.getElementById("ne-no-reason-panel");
+    if (neNoPanel) {
+      const showNo = !day.neActive && Boolean(day.neEvaluated);
+      neNoPanel.style.display = showNo ? "block" : "none";
+      setVal("sel-ne-no-reason", day.neNoReason || "");
+      setVal("inp-ne-no-other", day.neNoReasonOther || "");
+      const wrapOther = document.getElementById("wrap-ne-no-other");
+      if (wrapOther) wrapOther.style.display = day.neNoReason === "altres" ? "flex" : "none";
+    }
+
     const panel = document.getElementById("ne-config-panel");
     panel.style.display = day.neActive ? "block" : "none";
 
@@ -2353,8 +2459,10 @@ Respon ÚNICAMENT amb un objecte JSON vàlid amb aquest format exacte:
         )
         .join("");
     }
+    const neH = m.ne.infusionHours || 24;
+    setVal("sel-ne-infusion-hours", String(neH));
     setVal("inp-ne-vol", day.neVolume24hMl);
-    setVal("inp-ne-rate", fmt(day.neVolume24hMl / 24, 1));
+    setVal("inp-ne-rate", fmt(day.neVolume24hMl / neH, 1));
     setVal("inp-free-water", day.freeWaterMl);
     setVal("inp-ne-actual-vol", m.ne.formulaVolumeMl);
 
@@ -2371,18 +2479,18 @@ Respon ÚNICAMENT amb un objecte JSON vàlid amb aquest format exacte:
       const hasGap = Math.abs(m.ne.formulaVolumeMl - m.ne.prescribedVolumeMl) >= 1;
       details.innerHTML = `
         <div style="display:flex; justify-content:space-between; flex-wrap:wrap; gap:6px;">
-          <span><strong>${f.name}</strong> (${f.presentation}) · Osmolaritat: ${f.osmolarity || "-"} mOsm/L · Fibra: ${f.fiberLabel}</span>
+          <span><strong>${f.name}</strong> (${f.presentation}) · Infusió en <strong>${neH}h</strong> · Fibra: ${f.fiberLabel}</span>
           <span class="badge badge-info">${f.indication}</span>
         </div>
         ${
           hasGap
             ? `<div style="margin-top:6px; font-size:12px; color:var(--text-muted);">
-                 📝 Pautat (${fmt(m.ne.prescribedVolumeMl, 0)} ml/24h · ${fmt(m.ne.rateMlHr24, 1)} ml/h): ${fmt(m.ne.prescribedKcal, 0)} kcal · ${fmt(m.ne.prescribedProteinG, 1)} g Prot
+                 📝 Pautat (${fmt(m.ne.prescribedVolumeMl, 0)} ml/${neH}h · ${fmt(m.ne.rateMlHr24, 1)} ml/h): ${fmt(m.ne.prescribedKcal, 0)} kcal · ${fmt(m.ne.prescribedProteinG, 1)} g Prot
                </div>`
             : ""
         }
         <div style="margin-top:4px; font-weight:800; color:var(--primary-dark);">
-          ✅ Entrada REAL (${fmt(m.ne.formulaVolumeMl, 0)} ml/24h · ${fmt(m.ne.actualRateMlHr24, 1)} ml/h):
+          ✅ Entrada REAL (${fmt(m.ne.formulaVolumeMl, 0)} ml · ${fmt(m.ne.actualRateMlHr24, 1)} ml/h en ${neH}h):
           +${fmt(m.ne.kcal, 0)} kcal · +${fmt(m.ne.proteinG, 1)} g Prot · +${fmt(m.ne.carbsG, 1)} g HC · +${fmt(m.ne.lipidsG, 1)} g Líp · +${fmt(m.ne.fiberG, 1)} g Fibra
         </div>
       `;
@@ -2459,8 +2567,8 @@ Respon ÚNICAMENT amb un objecte JSON vàlid amb aquest format exacte:
     } else if (vrg > 250) {
       out.push({ lvl: "warning", txt: `<strong>Retenció gàstrica ${vrg} ml (250-500 ml):</strong> mantenir NE, capçal a 30-45°, valorar procinètics i controls de VRG.` });
     }
-    if (day.giVomiting === "vomiting") {
-      out.push({ lvl: "danger", txt: "<strong>Vòmits / regurgitació:</strong> reduir velocitat NE, procinètics, comprovar posició de la sonda; valorar SNJ si persisteix." });
+    if (day.giVomiting === "yes" || day.giVomiting === "vomiting") {
+      out.push({ lvl: "danger", txt: "<strong>Nàusees / vòmits (Sí):</strong> reduir velocitat NE, valorar procinètics, comprovar posició de la sonda; valorar SNJ si persisteix." });
     } else if (day.giVomiting === "nausea") {
       out.push({ lvl: "warning", txt: "<strong>Nàusees / plenitud:</strong> no augmentar la velocitat de NE; valorar procinètics." });
     }
@@ -2528,9 +2636,19 @@ Respon ÚNICAMENT amb un objecte JSON vàlid amb aquest format exacte:
   // PANTALLA 9: MONITORITZACIÓ DE TOLERÀNCIA GI I METABÒLICA
   // =========================================================================
   function renderScreen9Monitoring(patient, day, m) {
+    // Sub-pestanyes del Pas 9 (9A Tolerància GI només Admin · 9B Metabòlica per a tots)
+    const isAdminUser = window.PHOENIX_AUTH ? window.PHOENIX_AUTH.isAdmin() : true;
+    const activeSub = isAdminUser && day.monitoringSubtab === "gi" ? "gi" : "metabolic";
+    const giPanel = document.getElementById("s9-panel-gi");
+    const metPanel = document.getElementById("s9-panel-metabolic");
+    if (giPanel) giPanel.style.display = activeSub === "gi" ? "block" : "none";
+    if (metPanel) metPanel.style.display = activeSub === "metabolic" ? "block" : "none";
+    document.getElementById("subtab-s9-gi")?.classList.toggle("active", activeSub === "gi");
+    document.getElementById("subtab-s9-metabolic")?.classList.toggle("active", activeSub === "metabolic");
+
     // Inputs GI
     setVal("inp-gi-vrg", day.giVrgMl || "");
-    setVal("inp-gi-vomiting", day.giVomiting || "no");
+    setVal("inp-gi-vomiting", day.giVomiting === "yes" || day.giVomiting === "vomiting" || day.giVomiting === "nausea" ? "yes" : "no");
     setVal("inp-gi-constipation-days", day.giConstipationDays || "");
     setVal("inp-gi-opioids", day.giOpioids ? "true" : "false");
     setVal("inp-gi-diarrhea-count", day.giDiarrheaCount || "");
@@ -2882,7 +3000,9 @@ Respon ÚNICAMENT amb un objecte JSON vàlid amb aquest format exacte:
       `Pes del dia: ${fmt(m.anthropometry.actualWeight, 1)} kg | Pes Ideal: ${fmt(m.anthropometry.idealWeight, 1)} kg | PES DE TREBALL: ${fmt(m.anthropometry.workWeight, 1)} kg ${m.anthropometry.isObeseAdjusted ? "(Pes Ajustat per IMC>30)" : "(Pes Actual)"}`
     );
     lines.push("");
-    lines.push(`OBJECTIUS DEL DIA ${day.dayNumber} (${day.location} - ${day.phaseLabel || ""}):`);
+    const phaseNameMap = { aguda: "Aguda", aguda_estable: "Aguda estable", estable: "Estable" };
+    const phaseTxt = phaseNameMap[day.clinicalPhase] || day.phaseLabel || "";
+    lines.push(`OBJECTIUS DEL DIA ${day.dayNumber} (${day.location === "PRE_UCI" ? "Pre-UCI" : day.location} · Fase ${phaseTxt}${day.phaseLabel ? " - " + day.phaseLabel : ""}):`);
     lines.push(
       `- Energia: ${fmt(m.targets.energyKcal, 0)} kcal/dia (${day.energyMethod === "ic" ? `${day.icPercentTarget}% CI` : `${day.kcalPerKgTarget} kcal/kg`}) | Proteïnes: ${fmt(m.targets.proteinG, 1)} g/dia (${day.proteinPerKgTarget} g/kg) | Lípids: ${fmt(m.targets.lipidsG, 1)} g/dia`
     );
@@ -2893,12 +3013,12 @@ Respon ÚNICAMENT amb un objecte JSON vàlid amb aquest format exacte:
       const drugTxt = (name, rate, hours, vol) =>
         Number(vol) > 0 ? `${name} ${Number(rate) > 0 ? `${fmt(rate, 1)} ml/h × ${hours}h = ` : ""}${fmt(vol, 0)} ml` : null;
       parts.push(drugTxt(`SG ${Math.round((day.sgConcentration || 0) * 100)}%`, day.sgRateMlH, day.sgHours, day.sgVolumeMl));
-      if (day.location !== "PLANTA") {
+      if (day.location === "UCI") {
         parts.push(drugTxt("Propofol", day.propofolRateMlH, day.propofolHours, day.propofolVolumeMl));
         parts.push(drugTxt("Citrat 4%", day.citrateRateMlH, day.citrateHours, day.citrateVolumeMl));
         parts.push(drugTxt("Clevidipino", day.clevidipineRateMlH, day.clevidipineHours, day.clevidipineVolumeMl));
-        if (Number(day.lactuloseUnits) > 0) parts.push(`Lactulosa ${day.lactuloseUnits} u`);
       }
+      if (Number(day.lactuloseUnits) > 0) parts.push(`Lactulosa ${day.lactuloseUnits} u`);
       lines.push(
         `• Aports no nutricionals (${parts.filter(Boolean).join(", ")}): ${fmt(m.nonNutr.kcal, 0)} kcal (${fmt(m.nonNutr.carbsG, 1)}g gluc, ${fmt(m.nonNutr.lipidsG, 1)}g líp)`
       );
@@ -2906,6 +3026,14 @@ Respon ÚNICAMENT amb un objecte JSON vàlid amb aquest format exacte:
     if (day.oralActive && m.oralTray.diet) {
       lines.push(
         `• Via Oral: Dieta ${m.oralTray.diet.name} (Ingesta Comstock ${fmt(m.oralTray.globalEatenPct, 0)}%) -> ${fmt(m.oralTray.kcal, 0)} kcal i ${fmt(m.oralTray.proteinG, 1)} g Prot`
+      );
+    } else if (day.oralEvaluated && day.oralNoReason) {
+      const oMap = { vmi: "Ventilació mecànica", disfagia: "Disfàgia", ci_ne: "Contraindicació NE", altres: day.oralNoReasonOther || "Altres" };
+      lines.push(`• Via Oral NO indicada (Motiu: ${oMap[day.oralNoReason] || day.oralNoReason})`);
+    }
+    if (day.dysphagiaStudy === "yes") {
+      lines.push(
+        `• Estudi Disfàgia: SÍ (mMECV-V: Líquids=${day.mecvvLiquids || "-"}, Nèctar=${day.mecvvNectar || "-"}, Púding=${day.mecvvPudding || "-"} | Logopèdia: ${day.logopediaEval === "yes" ? "Sí" : "No"} | FEES: ${day.feesEval === "yes" ? "Sí" : "No"})`
       );
     }
     if (m.supplements.items.length > 0) {
@@ -2915,13 +3043,17 @@ Respon ÚNICAMENT amb un objecte JSON vàlid amb aquest format exacte:
       lines.push(`• Suplements / Mòduls reals (${desc}): ${fmt(m.supplements.kcal, 0)} kcal i ${fmt(m.supplements.proteinG, 1)} g Prot`);
     }
     if (day.neActive && m.ne.formula) {
+      const neH = m.ne.infusionHours || 24;
       const neGapTxt =
         Math.abs(m.ne.formulaVolumeMl - m.ne.prescribedVolumeMl) >= 1
-          ? `Pautat ${fmt(m.ne.prescribedVolumeMl, 0)} ml -> REAL ${fmt(m.ne.formulaVolumeMl, 0)} ml/24h (${fmt(m.ne.deliveryPct, 0)}%)`
-          : `${fmt(m.ne.formulaVolumeMl, 0)} ml/24h (${fmt(m.ne.rateMlHr24, 1)} ml/h)`;
+          ? `Pautat ${fmt(m.ne.prescribedVolumeMl, 0)} ml/${neH}h -> REAL ${fmt(m.ne.formulaVolumeMl, 0)} ml (${fmt(m.ne.deliveryPct, 0)}%)`
+          : `${fmt(m.ne.formulaVolumeMl, 0)} ml/${neH}h (${fmt(m.ne.rateMlHr24, 1)} ml/h)`;
       lines.push(
         `• Nutrició Enteral (${m.ne.formula.name}): ${neGapTxt} -> ${fmt(m.ne.kcal, 0)} kcal i ${fmt(m.ne.proteinG, 1)} g Prot`
       );
+    } else if (day.neEvaluated && day.neNoReason) {
+      const nMap = { obstruccio: "Obstrucció", postop: "Postoperatori immediat", altres: day.neNoReasonOther || "Altres" };
+      lines.push(`• Nutrició Enteral NO pautada (Motiu: ${nMap[day.neNoReason] || day.neNoReason})`);
     }
     if (day.npActive) {
       const npGapTxt =
@@ -2948,7 +3080,7 @@ Respon ÚNICAMENT amb un objecte JSON vàlid amb aquest format exacte:
     );
     lines.push("");
     lines.push(`MONITORITZACIÓ TOLERÀNCIA GI:`);
-    const vomTxt = { no: "No", nausea: "Nàusees", vomiting: "Vòmits/regurgitació" }[day.giVomiting] || "No";
+    const vomTxt = { no: "No", yes: "Sí", nausea: "Sí", vomiting: "Sí" }[day.giVomiting] || "No";
     const disTxt = { normal: "Abdomen tou", mild: "Distensió lleu-moderada", ileus: "Sospita d'ili / PIA elevada" }[day.giDistension] || "Abdomen tou";
     lines.push(
       `- VRG màx: ${day.giVrgMl || 0} ml | Nàusees/vòmits: ${vomTxt} | Dies sense deposició: ${day.giConstipationDays || 0}${day.giOpioids ? " (amb opiacis)" : ""} | Deposicions líquides: ${day.giDiarrheaCount || 0}/24h | ${disTxt}`
@@ -3534,7 +3666,68 @@ Respon ÚNICAMENT amb un objecte JSON vàlid amb aquest format exacte:
     }
 
     p.days.push(nextD);
-    p.activeDayIndex = p.days.length - 1;
+    sortAndRenumberDays(p, nextD);
+    saveState();
+    renderAll();
+    window.scrollTo({ top: 0, left: 0, behavior: "smooth" });
+  }
+
+  function sortAndRenumberDays(patient, focusDay) {
+    if (!patient || !Array.isArray(patient.days)) return;
+    patient.days.sort((a, b) => {
+      const da = a.date || "9999-99-99";
+      const db = b.date || "9999-99-99";
+      if (da !== db) return da.localeCompare(db);
+      const order = { PRE_UCI: 0, UCI: 1, PLANTA: 2 };
+      return (order[a.location] ?? 1) - (order[b.location] ?? 1);
+    });
+    let preCount = 0;
+    let mainCount = 0;
+    patient.days.forEach((d) => {
+      if (d.location === "PRE_UCI") {
+        preCount++;
+        d.dayNumber = -preCount;
+      } else {
+        mainCount++;
+        d.dayNumber = mainCount;
+      }
+    });
+    // Actualitzar nutricPreIcuDays automàticament si hi ha dies Pre-UCI
+    if (preCount > 0) {
+      patient.nutricPreIcuDays = 1;
+    }
+    if (focusDay) {
+      const idx = patient.days.indexOf(focusDay);
+      if (idx >= 0) patient.activeDayIndex = idx;
+    }
+  }
+
+  function createPreviousDay(targetLocation, dateStr) {
+    const p = getActivePatient();
+    const firstD = p.days[0] || getActiveDay(p);
+    let chosenDate = dateStr;
+    if (!chosenDate) {
+      const base = firstD && firstD.date ? new Date(firstD.date + "T12:00:00") : new Date();
+      base.setDate(base.getDate() - 1);
+      chosenDate = base.toISOString().slice(0, 10);
+    }
+    const loc = targetLocation || "PRE_UCI";
+    const prevD = createBlankDay(
+      1,
+      loc,
+      loc === "PRE_UCI" ? "Pre-UCI (Ingrés Hospital)" : loc === "PLANTA" ? "Dia previ Planta" : "Dia previ UCI",
+      firstD ? firstD.actualWeightKg || p.admissionWeightKg || 75 : p.admissionWeightKg || 75,
+      chosenDate
+    );
+    prevD.isRetrospective = true;
+    prevD.currentScreen = 4;
+    if (loc === "PRE_UCI" || loc === "PLANTA") {
+      prevD.clinicalPhase = "estable";
+      prevD.kcalPerKgTarget = 25;
+      prevD.proteinPerKgTarget = 1.5;
+    }
+    p.days.unshift(prevD);
+    sortAndRenumberDays(p, prevD);
     saveState();
     renderAll();
     window.scrollTo({ top: 0, left: 0, behavior: "smooth" });
@@ -3593,6 +3786,21 @@ Respon ÚNICAMENT amb un objecte JSON vàlid amb aquest format exacte:
       renderAll();
     });
 
+    document.getElementById("btn-add-day-prev")?.addEventListener("click", () => {
+      const p = getActivePatient();
+      const firstD = p.days[0] || getActiveDay(p);
+      const base = firstD && firstD.date ? new Date(firstD.date + "T12:00:00") : new Date();
+      base.setDate(base.getDate() - 1);
+      setVal("inp-prev-day-date", base.toISOString().slice(0, 10));
+      setVal("sel-prev-day-loc", "PRE_UCI");
+      document.getElementById("modal-add-prev-day")?.classList.add("open");
+    });
+    document.getElementById("btn-confirm-add-prev-day")?.addEventListener("click", () => {
+      const loc = document.getElementById("sel-prev-day-loc")?.value || "PRE_UCI";
+      const dt = document.getElementById("inp-prev-day-date")?.value || "";
+      document.getElementById("modal-add-prev-day")?.classList.remove("open");
+      createPreviousDay(loc, dt);
+    });
     document.getElementById("btn-add-day-uci")?.addEventListener("click", () => createNextDay("UCI"));
     document.getElementById("btn-add-day-planta")?.addEventListener("click", () => createNextDay("PLANTA"));
     document.getElementById("btn-footer-next-uci")?.addEventListener("click", () => createNextDay("UCI"));
@@ -3681,21 +3889,26 @@ Respon ÚNICAMENT amb un objecte JSON vàlid amb aquest format exacte:
       });
     });
 
-    document.getElementById("btn-toggle-diabetes")?.addEventListener("click", () => {
+    const addAntecedentFromSelect = () => {
+      const sel = document.getElementById("sel-antecedent-add");
+      const val = sel ? sel.value : "";
+      if (!val) return;
       const p = getActivePatient();
-      p.diabetes = !p.diabetes;
+      syncAntecedentsFlags(p);
+      if (val === "none") {
+        p.antecedents = ["none"];
+      } else {
+        p.antecedents = p.antecedents.filter((x) => x !== "none");
+        if (!p.antecedents.includes(val)) p.antecedents.push(val);
+      }
+      syncAntecedentsFlags(p);
       delete p._manualNutricComorb;
+      if (sel) sel.value = "";
       saveState();
       renderAll();
-    });
-
-    document.getElementById("btn-toggle-dysphagia")?.addEventListener("click", () => {
-      const p = getActivePatient();
-      p.dysphagia = !p.dysphagia;
-      delete p._manualNutricComorb;
-      saveState();
-      renderAll();
-    });
+    };
+    document.getElementById("btn-add-antecedent")?.addEventListener("click", addAntecedentFromSelect);
+    document.getElementById("sel-antecedent-add")?.addEventListener("change", addAntecedentFromSelect);
 
     // Indicador/botó per restaurar bolcat automàtic d'escales a Pantalla 3
     const resetAutoScales = () => {
@@ -3998,8 +4211,16 @@ Respon ÚNICAMENT amb un objecte JSON vàlid amb aquest format exacte:
       saveState();
       renderAll();
     });
+    bindDayInput("inp-day-clinical-phase", "clinicalPhase", false);
     bindDayInput("inp-day-phase", "phaseLabel", false);
-    bindDayInput("inp-day-date", "date", false);
+    document.getElementById("inp-day-date")?.addEventListener("change", (e) => {
+      const p = getActivePatient();
+      const d = getActiveDay(p);
+      d.date = e.target.value;
+      sortAndRenumberDays(p, d);
+      saveState();
+      renderAll();
+    });
     bindDayInput("inp-actual-weight", "actualWeightKg", true);
     bindDayInput("inp-energy-method", "energyMethod", false);
     bindDayInput("inp-kcal-kg-target", "kcalPerKgTarget", true);
@@ -4137,12 +4358,60 @@ Respon ÚNICAMENT amb un objecte JSON vàlid amb aquest format exacte:
       }
     });
 
-    // Si marca NO a Via Oral -> Tanca Via Oral i obre directament la Pantalla 7 (Nutrició Enteral)!
+    // Si marca NO a Via Oral -> Mostra el desplegable de justificació abans de passar a Enteral
     document.getElementById("btn-screen6-oral-no")?.addEventListener("click", () => {
       const d = getActiveDay();
       d.oralActive = false;
       d.oralEvaluated = true;
+      saveState();
+      renderAll();
+    });
+    document.getElementById("sel-oral-no-reason")?.addEventListener("change", (e) => {
+      const d = getActiveDay();
+      d.oralNoReason = e.target.value;
+      saveState();
+      renderAll();
+    });
+    bindDayInput("inp-oral-no-other", "oralNoReasonOther", false);
+    document.getElementById("btn-confirm-oral-no-next")?.addEventListener("click", () => {
+      const d = getActiveDay();
+      if (!d.oralNoReason) {
+        alert("Selecciona el motiu pel qual no pot fer Via Oral.");
+        return;
+      }
       goToScreen(7);
+    });
+
+    // Estudi de Disfàgia (Pantalla 6)
+    document.getElementById("sel-dysphagia-study")?.addEventListener("change", (e) => {
+      getActiveDay().dysphagiaStudy = e.target.value;
+      saveState();
+      renderAll();
+    });
+    document.getElementById("sel-mecvv-liquids")?.addEventListener("change", (e) => {
+      getActiveDay().mecvvLiquids = e.target.value;
+      saveState();
+      renderAll();
+    });
+    document.getElementById("sel-mecvv-nectar")?.addEventListener("change", (e) => {
+      getActiveDay().mecvvNectar = e.target.value;
+      saveState();
+      renderAll();
+    });
+    document.getElementById("sel-mecvv-pudding")?.addEventListener("change", (e) => {
+      getActiveDay().mecvvPudding = e.target.value;
+      saveState();
+      renderAll();
+    });
+    document.getElementById("sel-logopedia-eval")?.addEventListener("change", (e) => {
+      getActiveDay().logopediaEval = e.target.value;
+      saveState();
+      renderAll();
+    });
+    document.getElementById("sel-fees-eval")?.addEventListener("change", (e) => {
+      getActiveDay().feesEval = e.target.value;
+      saveState();
+      renderAll();
     });
 
     document.getElementById("btn-back-to-5")?.addEventListener("click", () => goToScreen(5));
@@ -4230,12 +4499,34 @@ Respon ÚNICAMENT amb un objecte JSON vàlid amb aquest format exacte:
       renderAll();
     });
 
-    // Si marca NO a Nutrició Enteral -> Obre directament la Pantalla 8 (Nutrició Parenteral)!
+    // Si marca NO a Nutrició Enteral -> Mostra el desplegable de justificació abans de passar a Parenteral
     document.getElementById("btn-screen7-ne-no")?.addEventListener("click", () => {
       const d = getActiveDay();
       d.neActive = false;
       d.neEvaluated = true;
+      saveState();
+      renderAll();
+    });
+    document.getElementById("sel-ne-no-reason")?.addEventListener("change", (e) => {
+      getActiveDay().neNoReason = e.target.value;
+      saveState();
+      renderAll();
+    });
+    bindDayInput("inp-ne-no-other", "neNoReasonOther", false);
+    document.getElementById("btn-confirm-ne-no-next")?.addEventListener("click", () => {
+      const d = getActiveDay();
+      if (!d.neNoReason) {
+        alert("Selecciona el motiu pel qual no es pauta Nutrició Enteral.");
+        return;
+      }
       goToScreen(8);
+    });
+
+    document.getElementById("sel-ne-infusion-hours")?.addEventListener("change", (e) => {
+      const d = getActiveDay();
+      d.neInfusionHours = Number(e.target.value) || 24;
+      saveState();
+      renderAll();
     });
 
     document.getElementById("btn-back-to-6")?.addEventListener("click", () => goToScreen(6));
@@ -4268,10 +4559,11 @@ Respon ÚNICAMENT amb un objecte JSON vàlid amb aquest format exacte:
       const d = getActiveDay();
       const prevVol = Number(d.neVolume24hMl) || 0;
       const rate = Number(e.target.value) || 0;
+      const neH = [24, 21, 19].includes(Number(d.neInfusionHours)) ? Number(d.neInfusionHours) : 24;
       if (d.neActualVolume24hMl === null || d.neActualVolume24hMl === undefined || Number(d.neActualVolume24hMl) === prevVol) {
         d.neActualVolume24hMl = null;
       }
-      d.neVolume24hMl = Math.round(rate * 24);
+      d.neVolume24hMl = Math.round(rate * neH);
       saveState();
       renderAll();
     });
@@ -4418,7 +4710,23 @@ Respon ÚNICAMENT amb un objecte JSON vàlid amb aquest format exacte:
     ].forEach(([id, prop]) => bindNullableNum(id, prop));
     bindDayInput("inp-lab-thiamine-supp", "labThiamineSupp", false);
 
-    // PANTALLA 9: MONITORITZACIÓ GI I METABÒLICA
+    // PANTALLA 9: SUB-PANTALLES (9A GI només Admin · 9B Metabòlica)
+    document.getElementById("subtab-s9-gi")?.addEventListener("click", () => {
+      if (window.PHOENIX_AUTH && !window.PHOENIX_AUTH.isAdmin()) return;
+      getActiveDay().monitoringSubtab = "gi";
+      saveState();
+      renderAll();
+    });
+    document.getElementById("subtab-s9-metabolic")?.addEventListener("click", () => {
+      getActiveDay().monitoringSubtab = "metabolic";
+      saveState();
+      renderAll();
+    });
+    document.getElementById("btn-s9-go-metabolic")?.addEventListener("click", () => {
+      getActiveDay().monitoringSubtab = "metabolic";
+      saveState();
+      renderAll();
+    });
     document.getElementById("btn-back-to-8")?.addEventListener("click", () => goToScreen(8));
     document.getElementById("btn-next-from-9")?.addEventListener("click", () => {
       getActiveDay().monitoringVisited = true;
@@ -4514,6 +4822,8 @@ Respon ÚNICAMENT amb un objecte JSON vàlid amb aquest format exacte:
     computeMetrics,
     saveState,
     renderAll,
+    goToScreen,
+    createPreviousDay,
     exportPatientToRedcapCsv
   };
 
