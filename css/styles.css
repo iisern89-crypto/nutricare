@@ -1967,3 +1967,284 @@ table.clinical-table th.num {
   background: #f0fdfa;
 }
 
+
+/* ========================================================================= */
+/* PHOENIX-ICU v2.1: PERFILS, MENÚ LATERAL MÒBIL, BOTONS VERD CLAR I RANGS   */
+/* ========================================================================= */
+
+/* Elements reservats exclusivament al perfil Administradora */
+body:not(.role-admin) .admin-only {
+  display: none !important;
+}
+
+/* Botó verd clar unificat per + Dia UCI / + Dia Planta / + Dia Previ */
+.btn-soft-green {
+  background: #e6f7f1 !important;
+  color: #0f766e !important;
+  border: 1.5px solid #5eead4 !important;
+  font-weight: 700;
+}
+
+.btn-soft-green:hover {
+  background: #ccfbf1 !important;
+  color: #115e59 !important;
+  border-color: #14b8a6 !important;
+}
+
+/* Punt taronja per a dies Pre-UCI */
+.loc-dot.preuci {
+  background: #f59e0b;
+}
+
+/* Requadres d'objectius Pas 4: Verd (dins de rang segur) vs Vermell (excedit) */
+.calc-stat-box.safe-ok {
+  background: #f0fdf4 !important;
+  border: 2px solid #22c55e !important;
+}
+
+.calc-stat-box.safe-ok .stat-title,
+.calc-stat-box.safe-ok .stat-num {
+  color: #15803d !important;
+}
+
+.calc-stat-box.safe-danger {
+  background: #fef2f2 !important;
+  border: 2px solid #ef4444 !important;
+}
+
+.calc-stat-box.safe-danger .stat-title,
+.calc-stat-box.safe-danger .stat-num {
+  color: #b91c1c !important;
+}
+
+/* Selector desplegable d'antecedents metabòlics (Pas 1) */
+.antecedents-dropdown-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.antecedents-chips-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.antecedent-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: #e6f7f1;
+  border: 1px solid #5eead4;
+  color: #115e59;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.antecedent-chip button {
+  background: none;
+  border: none;
+  color: #0f766e;
+  font-weight: 900;
+  cursor: pointer;
+  padding: 0 2px;
+  font-size: 13px;
+  line-height: 1;
+}
+
+/* Caixes de justificació NO (Via Oral / NE) i Estudi de Disfàgia */
+.no-reason-box {
+  margin-top: 12px;
+  padding: 14px;
+  background: #fffbeb;
+  border: 1.5px solid #fcd34d;
+  border-radius: 10px;
+}
+
+.dysphagia-study-box {
+  margin-top: 14px;
+  padding: 14px;
+  background: #f0f9ff;
+  border: 1.5px solid #7dd3fc;
+  border-radius: 10px;
+}
+
+/* Botó hamburguesa (Menú lateral) */
+.hamburger-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 9px;
+  border: 1.5px solid rgba(255, 255, 255, 0.35);
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+  font-size: 20px;
+  font-weight: 800;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.hamburger-btn:hover {
+  background: rgba(255, 255, 255, 0.25);
+}
+
+.header-role-pill {
+  display: none;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(20, 184, 166, 0.28);
+  border: 1px solid #5eead4;
+  color: #fff;
+  font-size: 11.5px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+/* Menú Lateral Lliscant (Mobile Drawer) */
+.mobile-drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.55);
+  z-index: 1100;
+  display: none;
+  justify-content: flex-start;
+}
+
+.mobile-drawer-backdrop.open {
+  display: flex;
+}
+
+.mobile-drawer-panel {
+  width: min(310px, 86vw);
+  height: 100%;
+  background: #ffffff;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 4px 0 28px rgba(15, 23, 42, 0.28);
+  overflow: hidden;
+}
+
+.drawer-header {
+  background: linear-gradient(135deg, #0f172a 0%, #134e4a 100%);
+  color: #fff;
+  padding: max(16px, env(safe-area-inset-top)) 14px 14px;
+}
+
+.drawer-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.drawer-section-title {
+  font-size: 10.5px;
+  font-weight: 800;
+  color: var(--text-light);
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  margin: 10px 4px 4px;
+}
+
+.drawer-nav-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+  padding: 9px 12px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: #f8fafc;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.drawer-nav-item:hover,
+.drawer-nav-item.active {
+  background: var(--primary-soft);
+  border-color: #5eead4;
+  color: var(--primary-dark);
+}
+
+.drawer-footer {
+  padding: 12px;
+  border-top: 1px solid var(--border);
+  background: #f8fafc;
+  padding-bottom: max(12px, env(safe-area-inset-bottom));
+}
+
+/* Pantalla d'Accés (Auth Gate) */
+.auth-gate-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  background: linear-gradient(145deg, #0f172a 0%, #134e4a 100%);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  overflow-y: auto;
+}
+
+.auth-gate-overlay.open {
+  display: flex;
+}
+
+.auth-card {
+  width: 100%;
+  max-width: 420px;
+  background: #ffffff;
+  border-radius: 18px;
+  padding: 24px 22px;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
+}
+
+/* Optimització neta per a telèfon mòbil */
+@media (max-width: 768px) {
+  .desktop-header-actions {
+    display: none !important;
+  }
+
+  .app-header {
+    padding: max(10px, env(safe-area-inset-top)) 12px 10px;
+  }
+
+  .brand-subtitle {
+    display: none;
+  }
+
+  .brand-title h1 {
+    font-size: 15px;
+  }
+
+  .top-patient-bar {
+    padding: 8px 12px;
+  }
+
+  .saved-admission-pill {
+    font-size: 11.5px;
+    padding: 4px 10px;
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  /* En mòbil ocultem la barra llarga de 10 pestanyes (està accessible al menú lateral ☰ i als botons Anterior/Següent) */
+  .screen-stepper {
+    display: none !important;
+  }
+}
