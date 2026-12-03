@@ -305,7 +305,20 @@
 
   function saveState() {
     try {
+      const p = state.patients.find((x) => x.id === state.currentPatientId);
+      if (p) {
+        const nowIso = new Date().toISOString();
+        p.updatedAt = nowIso;
+        const d = p.days && p.days[p.activeDayIndex || 0];
+        if (d) {
+          d.updatedAt = nowIso;
+          if (window.PHOENIX_AUTH && window.PHOENIX_AUTH.isAdmin()) {
+            d.retroUpdatedAt = nowIso;
+          }
+        }
+      }
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state.patients));
+      window.PHOENIX_SYNC?.scheduleBackgroundSync?.();
     } catch (e) {
       console.warn("Error desant a localStorage:", e);
     }
@@ -1132,10 +1145,11 @@
     const sel = document.getElementById("patient-select");
     if (sel) {
       sel.innerHTML = state.patients
-        .map(
-          (p) =>
-            `<option value="${p.id}" ${p.id === patient.id ? "selected" : ""}>${p.name || "Nou Malalt"} (${p.admissionCompleted ? p.days.length + " dies" : "Valoració inicial"})</option>`
-        )
+        .map((p) => {
+          const code = p.study?.record_id || p.studyCode || "";
+          const prefix = code && !(p.name || "").includes(code) ? `[${code}] ` : "";
+          return `<option value="${p.id}" ${p.id === patient.id ? "selected" : ""}>${prefix}${p.name || "Nou Malalt"} (${p.admissionCompleted ? p.days.length + " dies" : "Valoració inicial"})</option>`;
+        })
         .join("");
     }
 
