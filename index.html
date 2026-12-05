@@ -937,6 +937,9 @@
                   <option value="vmi">Ventilació mecànica</option>
                   <option value="disfagia">Disfàgia</option>
                   <option value="ci_ne">Contraindicació de nutrició enteral</option>
+                  <option value="proc_quir">Procediment quirúrgic</option>
+                  <option value="postop">Postoperatori immediat</option>
+                  <option value="inestab_hemo">Inestabilitat hemodinàmica</option>
                   <option value="altres">Altres (especificar)</option>
                 </select>
               </div>
@@ -1101,6 +1104,11 @@
                   <option value="">-- Selecciona un motiu --</option>
                   <option value="obstruccio">Obstrucció</option>
                   <option value="postop">Postoperatori immediat</option>
+                  <option value="proc_quir">Procediment quirúrgic</option>
+                  <option value="inestab_hemo">Inestabilitat hemodinàmica</option>
+                  <option value="vmi">Ventilació mecànica</option>
+                  <option value="disfagia">Disfàgia</option>
+                  <option value="ci_ne">Contraindicació de nutrició enteral</option>
                   <option value="altres">Altres (text lliure)</option>
                 </select>
               </div>
@@ -1169,7 +1177,7 @@
 
             <div class="admin-only" style="margin-top:12px; padding:10px 12px; background:#f8fafc; border:1.5px solid #99f6e4; border-radius:10px;">
               <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:8px;">
-                <strong style="font-size:12.5px; color:var(--primary-dark);">✅ Entrada REAL Administrada (24h · Retrospectiu Admin)</strong>
+                <strong style="font-size:12.5px; color:var(--primary-dark);">✅ Entrada REAL Administrada (24h · Omplir el dia següent en retrospectiu · Admin)</strong>
                 <span class="badge badge-success" id="badge-ne-real-pct">100% del pautat</span>
               </div>
               <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
@@ -1294,7 +1302,7 @@
 
             <div class="admin-only" style="margin-top:12px; padding:10px 12px; background:#f8fafc; border:1.5px solid #99f6e4; border-radius:10px;">
               <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:8px;">
-                <strong style="font-size:12.5px; color:var(--primary-dark);">✅ Entrada REAL Infosa (24h · Retrospectiu Admin)</strong>
+                <strong style="font-size:12.5px; color:var(--primary-dark);">✅ Entrada REAL Infosa (24h · Omplir el dia següent en retrospectiu · Admin)</strong>
                 <span class="badge badge-success" id="badge-np-real-pct">100% de la bossa</span>
               </div>
               <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
@@ -1343,7 +1351,7 @@
         <!-- SUB-PANTALLES DEL PAS 9 -->
         <div class="admission-subtabs-bar" id="s9-subtabs-bar">
           <button type="button" class="adm-subtab admin-only" id="subtab-s9-gi">🩺 9A. Tolerància GI (Retrospectiu)</button>
-          <button type="button" class="adm-subtab active" id="subtab-s9-metabolic">🧪 9B. Monitorització Metabòlica</button>
+          <button type="button" class="adm-subtab active" id="subtab-s9-metabolic">🧪 9B. Monitorització Metabòlica (Retrospectiu)</button>
         </div>
 
         <!-- SUB-PANTALLA 9A: TOLERÀNCIA GI (NOMÉS ADMIN) -->
@@ -1565,6 +1573,20 @@
               </select>
             </div>
             <div class="form-group">
+              <label>PCR</label>
+              <div class="input-addon">
+                <input type="number" id="inp-lab-pcr" class="form-control" min="0" max="600" step="0.5" placeholder="45">
+                <span class="addon-unit">mg/L</span>
+              </div>
+            </div>
+            <div class="form-group">
+              <label>Albúmina</label>
+              <div class="input-addon">
+                <input type="number" id="inp-lab-albumin" class="form-control" min="5" max="60" step="0.5" placeholder="28">
+                <span class="addon-unit">g/L</span>
+              </div>
+            </div>
+            <div class="form-group">
               <label>Prealbúmina</label>
               <div class="input-addon">
                 <input type="number" id="inp-lab-prealbumin" class="form-control" min="0" max="60" step="0.5" placeholder="14">
@@ -1660,34 +1682,20 @@
 
   </main>
 
-  <!-- MODAL 1: GRÀFICA EVOLUTIVA -->
+  <!-- MODAL 1: GRÀFICA EVOLUTIVA INTERACTIVA -->
   <div class="modal-backdrop" id="modal-evolution">
-    <div class="modal-window">
+    <div class="modal-window" style="max-width:940px;">
       <div class="modal-header">
-        <h3 style="font-size:15px;">📈 Evolució Nutricional</h3>
+        <div>
+          <h3 style="font-size:15.5px;">📈 Gràfica Evolutiva Nutricional i Metabòlica</h3>
+          <div style="font-size:11px; color:#99f6e4; margin-top:2px;">Aports per via (colors), objectius kcal/kg i variables clíniques seleccionables</div>
+        </div>
         <button type="button" class="btn btn-sm modal-close-btn" id="btn-close-evolution-modal" data-close-modal="modal-evolution">✕ Tancar</button>
       </div>
-      <div class="modal-body">
-        <div id="evolution-svg-chart" style="margin-bottom:16px;"></div>
-        <div class="table-wrap">
-          <table class="clinical-table">
-            <thead>
-              <tr>
-                <th>Dia</th>
-                <th>Fase</th>
-                <th class="num">Pes</th>
-                <th class="num">No Nutr</th>
-                <th class="num">Oral</th>
-                <th class="num">Enteral</th>
-                <th class="num">Parent.</th>
-                <th class="num">Kcal</th>
-                <th class="num">Prot</th>
-                <th class="num">UCR / Bal N</th>
-              </tr>
-            </thead>
-            <tbody id="evolution-table-tbody"></tbody>
-          </table>
-        </div>
+      <div class="modal-body" style="background:#f8fafc;">
+        <div id="evolution-legend-bar" style="display:flex; flex-wrap:wrap; gap:8px; margin-bottom:10px;"></div>
+        <div id="evolution-svg-chart" style="margin-bottom:14px;"></div>
+        <div id="evolution-vars-selector" style="background:#fff; border:1px solid var(--border); border-radius:10px; padding:12px;"></div>
       </div>
       <div class="modal-footer">
         <button type="button" class="btn btn-primary" data-close-modal="modal-evolution" style="width:100%; justify-content:center;">✕ Tancar</button>
