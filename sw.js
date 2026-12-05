@@ -1,4 +1,4 @@
-const CACHE_NAME = "nutricare-offline-v10";
+const CACHE_NAME = "nutricare-offline-v11";
 const ASSETS_TO_CACHE = [
   "./",
   "./index.html",
