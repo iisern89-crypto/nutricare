@@ -278,25 +278,58 @@
     wizardStep: 1
   };
 
+  const BACKUP_STORAGE_KEY = "nutrihumt_screens_v3_backup";
+
   function loadState() {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          parsed.forEach((p) => {
-            if (p.admissionCompleted === undefined) {
-              p.admissionCompleted = Boolean(p.heightCm && p.admissionWeightKg);
-            }
-            if (p.patientInfoCompleted === undefined) {
-              p.patientInfoCompleted = Boolean(p.name && p.sex && p.age);
-            }
-            (p.days || []).forEach(migrateDay);
-          });
-          state.patients = parsed;
-          state.currentPatientId = parsed[0].id;
-          return;
+    const tryParsePatients = (raw) => {
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed) || parsed.length === 0) return null;
+      parsed.forEach((p) => {
+        try {
+          if (p.admissionCompleted === undefined) {
+            p.admissionCompleted = Boolean(p.heightCm && p.admissionWeightKg);
+          }
+          if (p.patientInfoCompleted === undefined) {
+            p.patientInfoCompleted = Boolean(p.name && p.sex && p.age);
+          }
+          if (!Array.isArray(p.days) || p.days.length === 0) {
+            p.days = [createBlankDay(1, "UCI", "Dia 1 UCI", p.admissionWeightKg || 75)];
+          } else {
+            p.days.forEach((d) => {
+              try {
+                migrateDay(d);
+              } catch (eDay) {
+                console.warn("Avís migrant dia (dades preservades):", eDay);
+              }
+            });
+          }
+        } catch (ePat) {
+          console.warn("Avís migrant pacient (dades preservades):", ePat);
         }
+      });
+      return parsed;
+    };
+
+    try {
+      const primary = tryParsePatients(localStorage.getItem(STORAGE_KEY));
+      if (primary) {
+        state.patients = primary;
+        state.currentPatientId = primary[0].id;
+        try {
+          localStorage.setItem(BACKUP_STORAGE_KEY, JSON.stringify(primary));
+        } catch (e) {}
+        return;
+      }
+      // Recuperació automàtica des de còpia de seguretat si la clau principal faltés
+      const backup = tryParsePatients(localStorage.getItem(BACKUP_STORAGE_KEY));
+      if (backup) {
+        state.patients = backup;
+        state.currentPatientId = backup[0].id;
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(backup));
+        } catch (e) {}
+        return;
       }
     } catch (e) {
       console.warn("Error llegint localStorage:", e);
@@ -319,7 +352,11 @@
           }
         }
       }
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state.patients));
+      const serialized = JSON.stringify(state.patients);
+      localStorage.setItem(STORAGE_KEY, serialized);
+      if (Array.isArray(state.patients) && state.patients.length > 0) {
+        localStorage.setItem(BACKUP_STORAGE_KEY, serialized);
+      }
       window.PHOENIX_SYNC?.scheduleBackgroundSync?.();
     } catch (e) {
       console.warn("Error desant a localStorage:", e);
