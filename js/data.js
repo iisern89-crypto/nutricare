@@ -202,28 +202,28 @@ window.HUMT_DATA = {
     {
       id: "ensure_plus_advance_200",
       type: "suplement",
-      category: "SUPLEMENT HIPERPROTEIC I HIPERCALÒRIC AMB CaHMB",
-      name: "Ensure Plus Advance® 200ml",
-      unitLabel: "flascó (200 ml)",
-      unitVolumeMl: 200,
+      category: "SUPLEMENT HIPERPROTEIC I HIPERCALÒRIC AMB CaHMB I VITAMINA D",
+      name: "Ensure Plus Advance® 220ml",
+      unitLabel: "ampolla (220 ml)",
+      unitVolumeMl: 220,
       perUnit: {
-        kcal: 300,
+        kcal: 330,
         protein: 20.0,
         nitrogen: 3.2,
-        carbs: 36.3,
-        lipids: 10.56,
-        fiber: 3.8
+        carbs: 37.0,
+        lipids: 11.0,
+        fiber: 1.85
       },
       per100: {
         kcal: 150,
-        protein: 10.0,
-        nitrogen: 1.6,
-        carbs: 18.15,
-        lipids: 5.28,
-        fiber: 1.9
+        protein: 9.1,
+        nitrogen: 1.46,
+        carbs: 16.8,
+        lipids: 4.8,
+        fiber: 0.84
       },
-      osmolarity: 672,
-      indication: "Suplement hiperproteic i hipercalòric amb CaHMB i Vitamina D per a pacients amb desnutrició, sarcopènia o recuperació post-UCI.",
+      osmolarity: 557,
+      indication: "Suplement hiperproteic i hipercalòric (220 ml · 330 kcal · 20 g Prot) amb 1,5 g CaHMB i 500 UI Vitamina D per a desnutrició, sarcopènia o recuperació post-UCI.",
       tags: ["hiperproteic", "hipercalòric", "CaHMB", "planta"]
     },
     {
