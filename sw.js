@@ -1,4 +1,4 @@
-const CACHE_NAME = "nutricare-offline-v12";
+const CACHE_NAME = "nutricare-offline-v13";
 const ASSETS_TO_CACHE = [
   "./",
   "./index.html",
@@ -51,6 +51,9 @@ self.addEventListener("activate", (event) => {
 // - Si no hi ha cobertura / Mode Avió (o triga més de 2.5s), carrega a l'instant des de la memòria interna del mòbil.
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
+  const reqUrl = new URL(event.request.url);
+  // Mai interceptar ni guardar en memòria cau peticions externes (Firebase/Firestore/Auth/Gemini)
+  if (reqUrl.origin !== self.location.origin) return;
 
   event.respondWith(
     new Promise((resolve) => {
