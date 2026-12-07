@@ -12,10 +12,56 @@
 (function () {
   const STORAGE_KEY = "nutrihumt_screens_v3";
 
+  function todayLocalIso() {
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = String(now.getMonth() + 1).padStart(2, "0");
+    const d = String(now.getDate()).padStart(2, "0");
+    return `${y}-${m}-${d}`;
+  }
+
+  function addDaysIso(dateStr, deltaDays) {
+    const base = dateStr && /^\d{4}-\d{2}-\d{2}$/.test(dateStr) ? new Date(dateStr + "T12:00:00") : new Date();
+    if (isNaN(base.getTime())) return todayLocalIso();
+    base.setDate(base.getDate() + deltaDays);
+    const y = base.getFullYear();
+    const m = String(base.getMonth() + 1).padStart(2, "0");
+    const d = String(base.getDate()).padStart(2, "0");
+    return `${y}-${m}-${d}`;
+  }
+
+  function generateDayUid() {
+    return "day_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 8);
+  }
+
+  function recordDayTombstone(patient, dayObj, oldKeyOnly = false) {
+    if (!patient || !dayObj) return;
+    if (!patient.deletedDays || typeof patient.deletedDays !== "object") {
+      patient.deletedDays = { uids: {}, keys: {} };
+    }
+    if (!patient.deletedDays.uids) patient.deletedDays.uids = {};
+    if (!patient.deletedDays.keys) patient.deletedDays.keys = {};
+    const nowIso = new Date().toISOString();
+    if (!oldKeyOnly && dayObj.dayUid) {
+      patient.deletedDays.uids[dayObj.dayUid] = nowIso;
+    }
+    if (dayObj.date) {
+      const k = `${dayObj.date}__${dayObj.location || "UCI"}`;
+      patient.deletedDays.keys[k] = nowIso;
+    }
+  }
+
+  function clearDayKeyTombstone(patient, dateStr, loc) {
+    if (!patient?.deletedDays?.keys || !dateStr) return;
+    const k = `${dateStr}__${loc || "UCI"}`;
+    delete patient.deletedDays.keys[k];
+  }
+
   function createBlankDay(dayNumber, location, phaseLabel, weightKg, dateStr) {
     return {
+      dayUid: generateDayUid(),
       dayNumber,
-      date: dateStr || new Date().toISOString().slice(0, 10),
+      date: dateStr || todayLocalIso(),
       location: location || "UCI",
       clinicalPhase: location === "PLANTA" ? "estable" : "aguda",
       phaseLabel: phaseLabel || (location === "PRE_UCI" ? "Pre-UCI (Planta)" : `Dia ${dayNumber} ${location}`),
@@ -154,7 +200,7 @@
   }
 
   function createBlankPatient(name = "Pacient 1") {
-    const today = new Date().toISOString().slice(0, 10);
+    const today = todayLocalIso();
     const d1 = createBlankDay(1, "UCI", "Dia 1 UCI - Ingrés", 75, today);
     d1.currentScreen = 1;
     return {
@@ -211,7 +257,7 @@
   }
 
   function createDemoPatient() {
-    const today = new Date().toISOString().slice(0, 10);
+    const today = todayLocalIso();
     const d1 = createBlankDay(1, "UCI", "Dia 1 UCI - Ingrés", 81.5, today);
     d1.currentScreen = 1;
     d1.neFormulaId = "glucerna_1_5";
@@ -338,17 +384,20 @@
     state.currentPatientId = state.patients[0].id;
   }
 
-  function saveState() {
+  function saveState(opts) {
+    const options = opts && typeof opts === "object" ? opts : {};
     try {
-      const p = state.patients.find((x) => x.id === state.currentPatientId);
-      if (p) {
-        const nowIso = new Date().toISOString();
-        p.updatedAt = nowIso;
-        const d = p.days && p.days[p.activeDayIndex || 0];
-        if (d) {
-          d.updatedAt = nowIso;
-          if (window.PHOENIX_AUTH && window.PHOENIX_AUTH.isAdmin()) {
-            d.retroUpdatedAt = nowIso;
+      if (!options.skipTimestamp) {
+        const p = state.patients.find((x) => x.id === state.currentPatientId);
+        if (p) {
+          const nowIso = new Date().toISOString();
+          p.updatedAt = nowIso;
+          const d = p.days && p.days[p.activeDayIndex || 0];
+          if (d) {
+            d.updatedAt = nowIso;
+            if (window.PHOENIX_AUTH && window.PHOENIX_AUTH.isAdmin()) {
+              d.retroUpdatedAt = nowIso;
+            }
           }
         }
       }
@@ -357,7 +406,9 @@
       if (Array.isArray(state.patients) && state.patients.length > 0) {
         localStorage.setItem(BACKUP_STORAGE_KEY, serialized);
       }
-      window.PHOENIX_SYNC?.scheduleBackgroundSync?.();
+      if (!options.skipSync) {
+        window.PHOENIX_SYNC?.scheduleBackgroundSync?.();
+      }
     } catch (e) {
       console.warn("Error desant a localStorage:", e);
     }
@@ -1246,7 +1297,7 @@
           patient.activeDayIndex = Number(btn.getAttribute("data-day-idx"));
           const targetDay = getActiveDay(patient);
           if (!targetDay.objectivesCompleted) targetDay.currentScreen = 4;
-          saveState();
+          saveState({ skipSync: true, skipTimestamp: true });
           renderAll();
         });
       });
@@ -3961,17 +4012,37 @@ Respon ÚNICAMENT amb un objecte JSON vàlid amb aquest format exacte:
     });
   }
 
+  let lastDayCreateTs = 0;
+
   function createNextDay(targetLocation) {
+    const nowMs = Date.now();
+    if (nowMs - lastDayCreateTs < 400) return;
+    lastDayCreateTs = nowMs;
+
     const p = getActivePatient();
     const curDay = getActiveDay(p);
-    const maxDay = Math.max(...p.days.map((d) => d.dayNumber || 1));
+    const maxDay = Math.max(0, ...p.days.map((d) => Number(d.dayNumber) || 0));
     const nextNum = maxDay + 1;
     const nextD = JSON.parse(JSON.stringify(curDay));
 
+    // Identificador únic propi del nou dia (evita col·lisions o duplicats fantasma en sincronització)
+    nextD.dayUid = generateDayUid();
     nextD.dayNumber = nextNum;
     nextD.location = targetLocation;
     nextD.phaseLabel = targetLocation === "PLANTA" ? `Dia ${nextNum} Planta - Seguiment` : `Dia ${nextNum} UCI - Evolució`;
-    nextD.date = new Date().toISOString().slice(0, 10);
+    nextD.isRetrospective = false;
+
+    // Assignar automàticament el dia natural següent a l'última data registrada (evita xocs amb la data d'avui)
+    const validDates = (p.days || [])
+      .map((d) => d.date)
+      .filter((dt) => typeof dt === "string" && /^\d{4}-\d{2}-\d{2}$/.test(dt))
+      .sort();
+    const latestDate = validDates.length > 0 ? validDates[validDates.length - 1] : null;
+    nextD.date = latestDate ? addDaysIso(latestDate, 1) : todayLocalIso();
+
+    nextD.updatedAt = new Date().toISOString();
+    delete nextD.retroUpdatedAt;
+    nextD.study = {};
 
     // La Valoració a l'Ingrés (Pantalles 1, 2 i 3) ja queda guardada del 1r dia!
     // Per tant, el nou dia s'obre directament a la Pantalla 4 (Objectius del Dia).
@@ -4017,6 +4088,7 @@ Respon ÚNICAMENT amb un objecte JSON vàlid amb aquest format exacte:
       nextD.npActive = false;
     }
 
+    clearDayKeyTombstone(p, nextD.date, nextD.location);
     p.days.push(nextD);
     sortAndRenumberDays(p, nextD);
     saveState();
@@ -4055,15 +4127,28 @@ Respon ÚNICAMENT amb un objecte JSON vàlid amb aquest format exacte:
   }
 
   function createPreviousDay(targetLocation, dateStr) {
+    const nowMs = Date.now();
+    if (nowMs - lastDayCreateTs < 400) return;
+    lastDayCreateTs = nowMs;
+
     const p = getActivePatient();
     const firstD = p.days[0] || getActiveDay(p);
     let chosenDate = dateStr;
     if (!chosenDate) {
-      const base = firstD && firstD.date ? new Date(firstD.date + "T12:00:00") : new Date();
-      base.setDate(base.getDate() - 1);
-      chosenDate = base.toISOString().slice(0, 10);
+      chosenDate = firstD && firstD.date ? addDaysIso(firstD.date, -1) : addDaysIso(todayLocalIso(), -1);
     }
     const loc = targetLocation || "PRE_UCI";
+
+    // Si ja existeix un dia exactament amb la mateixa data i ubicació, obrir-lo en lloc de duplicar-lo
+    const existingIdx = (p.days || []).findIndex((d) => d.date === chosenDate && (d.location || "UCI") === loc);
+    if (existingIdx >= 0) {
+      p.activeDayIndex = existingIdx;
+      saveState({ skipSync: true, skipTimestamp: true });
+      renderAll();
+      alert(`ℹ️ Ja existeix un registre per a ${chosenDate} (${loc === "PRE_UCI" ? "Pre-UCI" : loc}). S'ha obert aquest dia.`);
+      return;
+    }
+
     const prevD = createBlankDay(
       1,
       loc,
@@ -4073,11 +4158,13 @@ Respon ÚNICAMENT amb un objecte JSON vàlid amb aquest format exacte:
     );
     prevD.isRetrospective = true;
     prevD.currentScreen = 4;
+    prevD.updatedAt = new Date().toISOString();
     if (loc === "PRE_UCI" || loc === "PLANTA") {
       prevD.clinicalPhase = "estable";
       prevD.kcalPerKgTarget = 25;
       prevD.proteinPerKgTarget = 1.5;
     }
+    clearDayKeyTombstone(p, prevD.date, prevD.location);
     p.days.unshift(prevD);
     sortAndRenumberDays(p, prevD);
     saveState();
@@ -4141,9 +4228,7 @@ Respon ÚNICAMENT amb un objecte JSON vàlid amb aquest format exacte:
     document.getElementById("btn-add-day-prev")?.addEventListener("click", () => {
       const p = getActivePatient();
       const firstD = p.days[0] || getActiveDay(p);
-      const base = firstD && firstD.date ? new Date(firstD.date + "T12:00:00") : new Date();
-      base.setDate(base.getDate() - 1);
-      setVal("inp-prev-day-date", base.toISOString().slice(0, 10));
+      setVal("inp-prev-day-date", firstD && firstD.date ? addDaysIso(firstD.date, -1) : addDaysIso(todayLocalIso(), -1));
       setVal("sel-prev-day-loc", "PRE_UCI");
       document.getElementById("modal-add-prev-day")?.classList.add("open");
     });
@@ -4164,8 +4249,13 @@ Respon ÚNICAMENT amb un objecte JSON vàlid amb aquest format exacte:
         alert("El pacient ha de tenir almenys el primer dia registrat.");
         return;
       }
+      const removed = p.days[p.activeDayIndex];
+      if (removed) {
+        recordDayTombstone(p, removed, false);
+      }
       p.days.splice(p.activeDayIndex, 1);
-      p.activeDayIndex = Math.max(0, p.activeDayIndex - 1);
+      const nextIdx = Math.min(Math.max(0, p.activeDayIndex - 1), p.days.length - 1);
+      sortAndRenumberDays(p, p.days[nextIdx]);
       saveState();
       renderAll();
     });
@@ -4198,7 +4288,11 @@ Respon ÚNICAMENT amb un objecte JSON vàlid amb aquest format exacte:
     document.getElementById("inp-patient-initial-loc")?.addEventListener("change", (e) => {
       const p = getActivePatient();
       const d = getActiveDay(p);
-      d.location = e.target.value;
+      if (d.location !== e.target.value) {
+        recordDayTombstone(p, d, true);
+        d.location = e.target.value;
+        clearDayKeyTombstone(p, d.date, d.location);
+      }
       d.phaseLabel = d.location === "PLANTA" ? `Dia ${d.dayNumber} Planta` : `Dia ${d.dayNumber} UCI`;
       delete p._manualNrsDis;
       delete p._manualGlimAcute;
@@ -4231,7 +4325,11 @@ Respon ÚNICAMENT amb un objecte JSON vàlid amb aquest format exacte:
           p.sex = val;
         } else if (selId === "inp-patient-initial-loc") {
           const d = getActiveDay(p);
-          d.location = val;
+          if (d.location !== val) {
+            recordDayTombstone(p, d, true);
+            d.location = val;
+            clearDayKeyTombstone(p, d.date, d.location);
+          }
           d.phaseLabel = val === "PLANTA" ? `Dia ${d.dayNumber} Planta` : `Dia ${d.dayNumber} UCI`;
           delete p._manualNrsDis;
           delete p._manualGlimAcute;
@@ -4556,7 +4654,11 @@ Respon ÚNICAMENT amb un objecte JSON vàlid amb aquest format exacte:
     document.getElementById("inp-day-location")?.addEventListener("change", (e) => {
       const p = getActivePatient();
       const d = getActiveDay(p);
-      d.location = e.target.value;
+      if (d.location !== e.target.value) {
+        recordDayTombstone(p, d, true);
+        d.location = e.target.value;
+        clearDayKeyTombstone(p, d.date, d.location);
+      }
       d.phaseLabel = d.location === "PLANTA" ? `Dia ${d.dayNumber} Planta` : `Dia ${d.dayNumber} UCI`;
       delete p._manualNrsDis;
       delete p._manualGlimAcute;
@@ -4568,7 +4670,12 @@ Respon ÚNICAMENT amb un objecte JSON vàlid amb aquest format exacte:
     document.getElementById("inp-day-date")?.addEventListener("change", (e) => {
       const p = getActivePatient();
       const d = getActiveDay(p);
-      d.date = e.target.value;
+      const newDate = e.target.value;
+      if (newDate && d.date !== newDate) {
+        recordDayTombstone(p, d, true);
+        d.date = newDate;
+        clearDayKeyTombstone(p, d.date, d.location);
+      }
       sortAndRenumberDays(p, d);
       saveState();
       renderAll();
