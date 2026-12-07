@@ -285,7 +285,9 @@
 
     // Fusió de camps d'estudi del dia (no perdre camps omplerts a l'altre dispositiu)
     merged.study = { ...(older.study || {}), ...(newer.study || {}) };
-    merged.updatedAt = new Date(Math.max(locTs, incTs, Date.now())).toISOString();
+    merged.dayUid = localDay.dayUid || incDay.dayUid || "day_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 8);
+    const maxTs = Math.max(locTs, incTs);
+    merged.updatedAt = maxTs ? new Date(maxTs).toISOString() : new Date().toISOString();
     return merged;
   }
 
@@ -344,20 +346,100 @@
     mStudy.record_id = canonicalCode;
     merged.study = mStudy;
 
-    // Fusió dia a dia per clau única (date + location) -> ZERO duplicats de dies
-    const dayMap = new Map();
+    // 1. Fusió del registre de dies esborrats/moguts (tombstones) per evitar ressuscitar dies fantasma
+    const mergedDeleted = { uids: {}, keys: {} };
+    const absorbDeleted = (src) => {
+      if (!src || typeof src !== "object") return;
+      Object.entries(src.uids || {}).forEach(([uid, ts]) => {
+        if (!uid || !ts) return;
+        const tMs = Date.parse(ts) || 0;
+        if (tMs && (!mergedDeleted.uids[uid] || tMs > (Date.parse(mergedDeleted.uids[uid]) || 0))) {
+          mergedDeleted.uids[uid] = ts;
+        }
+      });
+      Object.entries(src.keys || {}).forEach(([k, ts]) => {
+        if (!k || !ts) return;
+        const tMs = Date.parse(ts) || 0;
+        if (tMs && (!mergedDeleted.keys[k] || tMs > (Date.parse(mergedDeleted.keys[k]) || 0))) {
+          mergedDeleted.keys[k] = ts;
+        }
+      });
+    };
+    absorbDeleted(localP.deletedDays);
+    absorbDeleted(incP.deletedDays);
+
+    // Mantenir tombstones compactes (màxim 120 entrades més recents)
+    const pruneMap = (obj, maxEntries) => {
+      const entries = Object.entries(obj);
+      if (entries.length <= maxEntries) return obj;
+      entries.sort((a, b) => (Date.parse(b[1]) || 0) - (Date.parse(a[1]) || 0));
+      return Object.fromEntries(entries.slice(0, maxEntries));
+    };
+    mergedDeleted.uids = pruneMap(mergedDeleted.uids, 120);
+    mergedDeleted.keys = pruneMap(mergedDeleted.keys, 120);
+
+    // 2. Fusió dia a dia per dayUid (identitat persistent) i per clau (date + location) amb respecte als tombstones
     const keyOf = (d) => `${d.date || "no-date"}__${d.location || "UCI"}`;
-    (localP.days || []).forEach((d) => dayMap.set(keyOf(d), d));
-    (incP.days || []).forEach((d) => {
-      const k = keyOf(d);
-      if (dayMap.has(k)) {
-        dayMap.set(k, mergeTwoDays(dayMap.get(k), d));
+    const dayTsOf = (d, patFallbackIso) => Date.parse(d.updatedAt || "") || Date.parse(patFallbackIso || "") || 0;
+    const isTombstoned = (d, patFallbackIso) => {
+      const dTs = dayTsOf(d, patFallbackIso);
+      if (d.dayUid && mergedDeleted.uids[d.dayUid]) {
+        if ((Date.parse(mergedDeleted.uids[d.dayUid]) || 0) >= dTs) return true;
+      }
+      if (d.date) {
+        const k = keyOf(d);
+        if (mergedDeleted.keys[k] && (Date.parse(mergedDeleted.keys[k]) || 0) >= dTs) return true;
+      }
+      return false;
+    };
+
+    const activeLocalDay = localP.days && localP.days[localP.activeDayIndex || 0];
+    const activeDayUid = activeLocalDay?.dayUid || null;
+    const activeDayKey = activeLocalDay ? keyOf(activeLocalDay) : null;
+
+    const mergedDays = [];
+    const findMatchIdx = (candidate) => {
+      if (candidate.dayUid) {
+        const byUid = mergedDays.findIndex((x) => x.dayUid && x.dayUid === candidate.dayUid);
+        if (byUid >= 0) return byUid;
+      }
+      const k = keyOf(candidate);
+      return mergedDays.findIndex((x) => keyOf(x) === k);
+    };
+
+    (localP.days || []).forEach((d) => {
+      if (isTombstoned(d, localP.updatedAt)) return;
+      const idx = findMatchIdx(d);
+      if (idx >= 0) {
+        mergedDays[idx] = mergeTwoDays(mergedDays[idx], d);
       } else {
-        dayMap.set(k, JSON.parse(JSON.stringify(d)));
+        mergedDays.push(JSON.parse(JSON.stringify(d)));
       }
     });
 
-    const daysArr = [...dayMap.values()].sort((a, b) => {
+    (incP.days || []).forEach((d) => {
+      // Primer comprovar si coincideix per dayUid amb un dia ja present (ex: dia al qual s'ha canviat la data/ubicació)
+      const byUid = d.dayUid ? mergedDays.findIndex((x) => x.dayUid && x.dayUid === d.dayUid) : -1;
+      if (byUid >= 0) {
+        mergedDays[byUid] = mergeTwoDays(mergedDays[byUid], d);
+        return;
+      }
+      // Si no coincideix per dayUid, comprovar si ha estat esborrat o substituït (canvi de data en dades antigues)
+      if (isTombstoned(d, incP.updatedAt)) return;
+      const idx = findMatchIdx(d);
+      if (idx >= 0) {
+        mergedDays[idx] = mergeTwoDays(mergedDays[idx], d);
+      } else {
+        mergedDays.push(JSON.parse(JSON.stringify(d)));
+      }
+    });
+
+    // Garantir que sempre queda almenys 1 dia (en cas extrem de tombstones)
+    if (mergedDays.length === 0 && Array.isArray(localP.days) && localP.days.length > 0) {
+      mergedDays.push(JSON.parse(JSON.stringify(localP.days[0])));
+    }
+
+    const daysArr = mergedDays.sort((a, b) => {
       const da = a.date || "9999-99-99";
       const db = b.date || "9999-99-99";
       if (da !== db) return da.localeCompare(db);
@@ -378,16 +460,27 @@
     });
 
     merged.days = daysArr;
-    merged.activeDayIndex = Math.min(localP.activeDayIndex || 0, Math.max(0, daysArr.length - 1));
+    merged.deletedDays = mergedDeleted;
+
+    let nextActiveIdx = -1;
+    if (activeDayUid) {
+      nextActiveIdx = daysArr.findIndex((d) => d.dayUid === activeDayUid);
+    }
+    if (nextActiveIdx < 0 && activeDayKey) {
+      nextActiveIdx = daysArr.findIndex((d) => keyOf(d) === activeDayKey);
+    }
+    merged.activeDayIndex = nextActiveIdx >= 0 ? nextActiveIdx : Math.min(localP.activeDayIndex || 0, Math.max(0, daysArr.length - 1));
     merged.patientInfoCompleted = Boolean(merged.name && merged.sex && merged.age > 0);
     merged.admissionCompleted = Boolean(merged.heightCm && merged.admissionWeightKg);
-    merged.updatedAt = new Date(Math.max(locTs, incTs)).toISOString();
+    const maxPatTs = Math.max(locTs, incTs);
+    merged.updatedAt = maxPatTs ? new Date(maxPatTs).toISOString() : new Date().toISOString();
 
     rememberLocalPii(canonicalCode, merged.name, merged.nhc);
     return merged;
   }
 
-  function mergePatientListIntoState(incomingList) {
+  function mergePatientListIntoState(incomingList, opts) {
+    const options = opts && typeof opts === "object" ? opts : {};
     if (!window.PHOENIX_APP || !Array.isArray(incomingList)) return { merged: 0, added: 0 };
     const st = window.PHOENIX_APP.getState();
     const locals = st.patients || [];
@@ -449,7 +542,7 @@
     if (!st.patients.some((x) => x.id === st.currentPatientId) && st.patients.length > 0) {
       st.currentPatientId = st.patients[0].id;
     }
-    window.PHOENIX_APP.saveState();
+    window.PHOENIX_APP.saveState({ skipSync: Boolean(options.skipSync), skipTimestamp: true });
     window.PHOENIX_APP.renderAll();
     return { merged: mergedCount, added: addedCount };
   }
@@ -538,6 +631,7 @@
   async function pullAllFromFirebase(cfg, idToken) {
     const url = `${firestoreBaseUrl(cfg)}?pageSize=200&key=${encodeURIComponent(cfg.apiKey)}`;
     const res = await fetch(url, {
+      cache: "no-store",
       headers: idToken ? { Authorization: `Bearer ${idToken}` } : {}
     });
     if (!res.ok) {
@@ -567,6 +661,10 @@
   }
 
   let syncStatus = "local"; // local | syncing | synced | error
+  let isSyncInProgress = false;
+  let syncQueued = false;
+  let localEditVersion = 0;
+
   function setSyncPill(status, text) {
     syncStatus = status;
     const pill = document.getElementById("sync-status-badge");
@@ -589,12 +687,19 @@
       return null;
     }
 
+    if (isSyncInProgress) {
+      syncQueued = true;
+      return null;
+    }
+
+    isSyncInProgress = true;
+    const startEditVer = localEditVersion;
     try {
       setSyncPill("syncing", "⏳ Autenticant i sincronitzant...");
       const idToken = await getFirebaseIdToken(cfg);
       // 1. Baixar i fusionar tots els pacients remots primer (evita duplicats i sobreescriptures!)
       const remoteList = await pullAllFromFirebase(cfg, idToken);
-      const mergeStats = mergePatientListIntoState(remoteList);
+      const mergeStats = mergePatientListIntoState(remoteList, { skipSync: true });
 
       // 2. Pujar els registres fusionats i estrictament pseudoanonimitzats
       const st = window.PHOENIX_APP.getState();
@@ -609,6 +714,10 @@
         pushed++;
       }
 
+      if (localEditVersion !== startEditVer) {
+        syncQueued = true;
+      }
+
       const nowStr = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
       setSyncPill("synced", `☁️ Sincronitzat ${nowStr}`);
       if (!silent) {
@@ -620,6 +729,12 @@
       setSyncPill("error", "⚠️ Error Sync");
       if (!silent) alert(`❌ Error de sincronització Firebase:\n${err.message}`);
       return null;
+    } finally {
+      isSyncInProgress = false;
+      if (syncQueued) {
+        syncQueued = false;
+        setTimeout(() => syncWithFirebaseNow(true), 600);
+      }
     }
   }
 
@@ -990,6 +1105,7 @@ service cloud.firestore {
   // Auto-sync suau en segon pla quan l'usuari desa canvis (debounce 3s)
   let autoSyncTimer = null;
   function scheduleBackgroundSync() {
+    localEditVersion++;
     const cfg = getSyncConfig();
     if (!cfg.enabled || !cfg.projectId || !cfg.apiKey || !navigator.onLine) return;
     clearTimeout(autoSyncTimer);
