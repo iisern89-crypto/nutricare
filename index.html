@@ -1345,9 +1345,6 @@
           <span class="screen-step-tag">Pas 9 de 10</span>
           <h2>🩺 Monitorització</h2>
         </div>
-        <button type="button" class="btn btn-sm btn-primary admin-only" id="btn-gi-normal-quick">
-          ✅ Tolerància GI Normal
-        </button>
       </div>
 
       <div class="screen-body">
@@ -1408,7 +1405,6 @@
                 </select>
               </div>
             </div>
-            <div id="gi-protocol-alerts"></div>
           </div>
           <div style="display:flex; justify-content:flex-end; margin-bottom:6px;">
             <button type="button" class="btn btn-sm btn-soft-green" id="btn-s9-go-metabolic">Següent: Monitorització Metabòlica (9B) →</button>
@@ -1475,49 +1471,58 @@
                 <span class="addon-unit">UI/24h</span>
               </div>
             </div>
-            <div class="form-group">
-              <label>Velocitat BIC</label>
-              <div class="input-addon">
-                <input type="number" id="inp-insulin-rate" class="form-control" min="0" max="20" step="0.1" placeholder="1.0">
-                <span class="addon-unit">UI/h</span>
-              </div>
-            </div>
-            <div class="form-group">
-              <label>Insulina Basal</label>
-              <div class="input-addon">
-                <input type="number" id="inp-insulin-basal" class="form-control" min="0" max="150" step="1" placeholder="0">
-                <span class="addon-unit">UI</span>
-              </div>
-            </div>
           </div>
 
           <div class="table-wrap">
             <table class="clinical-table" style="background:#fff; border:1px solid var(--border);">
-              <thead>
-                <tr>
-                  <th>7 Dies</th>
-                  <th class="num">D-6</th>
-                  <th class="num">D-5</th>
-                  <th class="num">D-4</th>
-                  <th class="num">D-3</th>
-                  <th class="num">D-2</th>
-                  <th class="num">D-1</th>
-                  <th class="num" style="background:var(--primary-soft);">Avui</th>
-                  <th class="num">Mitjana</th>
-                </tr>
-              </thead>
+              <thead id="weekly-glycemia-thead"></thead>
               <tbody id="weekly-glycemia-tbody"></tbody>
             </table>
           </div>
           <div class="calc-results-grid" id="insulin-resistance-results"></div>
         </div>
 
-        <!-- BLOC 4: ANALÍTICA SETMANAL -->
+        <!-- BLOC 4: ANALÍTICA DIÀRIA / SETMANAL / METABÒLICA -->
         <div style="border:1px solid var(--border-strong); border-radius:12px; padding:14px; background:#fff;">
           <h3 style="font-size:14px; font-weight:800; color:var(--primary-dark); margin-bottom:10px;">
-            4️⃣ Analítica Setmanal (Opcional)
+            4️⃣ Analítica Diària / Setmanal / Metabòlica (Opcional)
           </h3>
           <div class="form-grid">
+            <div class="form-group">
+              <label>Fosfat</label>
+              <div class="input-addon">
+                <input type="number" id="inp-lab-phosphate" class="form-control" min="0" max="20" step="0.1" placeholder="3.2">
+                <span class="addon-unit">mg/dL</span>
+              </div>
+            </div>
+            <div class="form-group">
+              <label>AST</label>
+              <div class="input-addon">
+                <input type="number" id="inp-lab-ast" class="form-control" min="0" max="5000" step="1" placeholder="35">
+                <span class="addon-unit">U/L</span>
+              </div>
+            </div>
+            <div class="form-group">
+              <label>ALT</label>
+              <div class="input-addon">
+                <input type="number" id="inp-lab-alt" class="form-control" min="0" max="5000" step="1" placeholder="38">
+                <span class="addon-unit">U/L</span>
+              </div>
+            </div>
+            <div class="form-group">
+              <label>gGT</label>
+              <div class="input-addon">
+                <input type="number" id="inp-lab-ggt" class="form-control" min="0" max="5000" step="1" placeholder="45">
+                <span class="addon-unit">U/L</span>
+              </div>
+            </div>
+            <div class="form-group">
+              <label>FA (Fosfatasa Alcalina)</label>
+              <div class="input-addon">
+                <input type="number" id="inp-lab-fa" class="form-control" min="0" max="5000" step="1" placeholder="85">
+                <span class="addon-unit">U/L</span>
+              </div>
+            </div>
             <div class="form-group">
               <label>Triglicèrids</label>
               <div class="input-addon">
