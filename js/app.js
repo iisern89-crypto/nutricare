@@ -155,10 +155,12 @@
       glyMean: null,
       glyMax: null,
       insulin24h: null,
-      insulinRate: null,
-      insulinBasal: null,
-      // Registre dels 7 dies previs (índex 0 = Dia -6 ... índex 5 = Ahir). Avui = camps del dia.
-      weeklyGly: Array.from({ length: 6 }, () => ({ glyMean: null, insulin: null })),
+      // Analítica diària / setmanal / metabòlica
+      labPhosphate: null,
+      labAst: null,
+      labAlt: null,
+      labGgt: null,
+      labFa: null,
       labTg: null,
       labIron: null,
       labFerritin: null,
@@ -186,7 +188,6 @@
     }
     if (d.giVomiting === "nausea" || d.giVomiting === "vomiting") d.giVomiting = "yes";
     if (![24, 21, 19].includes(Number(d.neInfusionHours))) d.neInfusionHours = 24;
-    if (!Array.isArray(d.weeklyGly) || d.weeklyGly.length !== 6) d.weeklyGly = blank.weeklyGly;
     if (!window.HUMT_DATA.enteralFormulas.some((f) => f.id === d.neFormulaId)) {
       d.neFormulaId = window.HUMT_DATA.enteralFormulas[0].id;
     }
@@ -810,27 +811,36 @@
       };
     }
 
-    // Control glicèmic i Índex de Resistència a la Insulina (IRI)
+    // Control glicèmic i Índex de Resistència a la Insulina (IRI) — historial real de cada dia del pacient
     const glyMean = numOrNull(day.glyMean);
     const insulin24h = numOrNull(day.insulin24h);
-    const insulinBasal = numOrNull(day.insulinBasal) || 0;
-    const insulinRate = numOrNull(day.insulinRate);
-    const totalInsulinToday = insulin24h !== null || insulinBasal > 0 ? (insulin24h || 0) + insulinBasal : null;
+    const totalInsulinToday = insulin24h;
     let iri = null;
     if (totalInsulinToday !== null) {
       iri = {
         totalInsulin: totalInsulinToday,
         perGCarbs: totalCarbsG > 0 ? totalInsulinToday / totalCarbsG : null, // UI insulina / g HC aportats
-        perKg: workWeight > 0 ? totalInsulinToday / workWeight : null, // UI/kg/dia
-        rateXGly: insulinRate !== null && glyMean !== null ? (insulinRate * glyMean) / 100 : null // (UI/h × glicèmia mg/dL)/100
+        perKg: workWeight > 0 ? totalInsulinToday / workWeight : null // UI/kg/dia
       };
     }
-    const weekRows = (day.weeklyGly || []).map((r) => ({ glyMean: numOrNull(r.glyMean), insulin: numOrNull(r.insulin) }));
-    weekRows.push({ glyMean, insulin: totalInsulinToday });
-    const glyVals = weekRows.map((r) => r.glyMean).filter((v) => v !== null);
-    const insVals = weekRows.map((r) => r.insulin).filter((v) => v !== null);
+    const allDaysArr = Array.isArray(patient.days) && patient.days.length ? patient.days : [day];
+    const historyRows = allDaysArr.map((dObj, dIdx) => ({
+      dayIndex: dIdx,
+      dayNumber: dObj.dayNumber,
+      location: dObj.location,
+      date: dObj.date || "",
+      isActive: dObj === day,
+      glyMean: numOrNull(dObj.glyMean),
+      glyMax: numOrNull(dObj.glyMax),
+      insulin: numOrNull(dObj.insulin24h)
+    }));
+    const activePos = historyRows.findIndex((r) => r.isActive);
+    const endPos = activePos >= 0 ? activePos : historyRows.length - 1;
+    const window7 = historyRows.slice(Math.max(0, endPos - 6), endPos + 1);
+    const glyVals = window7.map((r) => r.glyMean).filter((v) => v !== null);
+    const insVals = window7.map((r) => r.insulin).filter((v) => v !== null);
     const avg = (arr) => (arr.length ? arr.reduce((a, b) => a + b, 0) / arr.length : null);
-    // Tendència: mitjana dels 3 primers dies registrats vs 3 últims
+    // Tendència: mitjana dels 3 primers dies registrats vs 3 últims (dins dels últims 7 dies)
     let insulinTrendPct = null;
     if (insVals.length >= 4) {
       const first = avg(insVals.slice(0, 3));
@@ -838,7 +848,8 @@
       if (first > 0) insulinTrendPct = ((last - first) / first) * 100;
     }
     const weekly = {
-      rows: weekRows,
+      rows: historyRows,
+      window7,
       glyMean7d: avg(glyVals),
       insulinMean7d: avg(insVals),
       insulinPerKg7d: avg(insVals) !== null && workWeight > 0 ? avg(insVals) / workWeight : null,
@@ -2718,6 +2729,11 @@ Respon ÚNICAMENT amb un objecte JSON vàlid amb aquest format exacte:
 
   function buildLabAlerts(day) {
     const out = [];
+    const phos = numOrNull(day.labPhosphate);
+    const ast = numOrNull(day.labAst);
+    const alt = numOrNull(day.labAlt);
+    const ggt = numOrNull(day.labGgt);
+    const fa = numOrNull(day.labFa);
     const tg = numOrNull(day.labTg);
     const fer = numOrNull(day.labFerritin);
     const tsi = numOrNull(day.labTsi);
@@ -2725,6 +2741,16 @@ Respon ÚNICAMENT amb un objecte JSON vàlid amb aquest format exacte:
     const vitd = numOrNull(day.labVitD);
     const thi = numOrNull(day.labThiamine);
     const pre = numOrNull(day.labPrealbumin);
+    if (phos !== null) {
+      if (phos < 1.5) out.push({ lvl: "danger", txt: `<strong>Hipofosfatèmia greu (${fmt(phos, 1)} mg/dL &lt; 1,5):</strong> risc alt de Síndrome de Realimentació. Reposar fosfat EV, limitar aport energètic i administrar tiamina.` });
+      else if (phos < 2.5) out.push({ lvl: "warning", txt: `<strong>Hipofosfatèmia (${fmt(phos, 1)} mg/dL &lt; 2,5):</strong> reposar fosfat i vigilar progressió calòrica.` });
+    }
+    if ((ast !== null && ast > 120) || (alt !== null && alt > 120)) {
+      out.push({ lvl: "warning", txt: `<strong>Elevació de transaminases</strong> (AST ${ast ?? "-"} / ALT ${alt ?? "-"} U/L): revisar fàrmacs, sobrecàrrega calòrica o hepatopatia associada a NP.` });
+    }
+    if ((ggt !== null && ggt > 150) || (fa !== null && fa > 250)) {
+      out.push({ lvl: "warning", txt: `<strong>Patró de colèstasi</strong> (gGT ${ggt ?? "-"} / FA ${fa ?? "-"} U/L): valorar nutrició enteral tròfica, reduir lípids/glucosa en NP i revisar causa biliar.` });
+    }
     if (tg !== null) {
       if (tg > 1000) out.push({ lvl: "danger", txt: `<strong>Triglicèrids ${tg} mg/dL (&gt; 1000):</strong> suspendre lípids (Smoflipid i propofol si és possible).` });
       else if (tg > 400) out.push({ lvl: "danger", txt: `<strong>Triglicèrids ${tg} mg/dL (&gt; 400):</strong> reduir l'aport de lípids (NP / propofol / clevidipino) i controlar en 48-72 h.` });
@@ -2788,8 +2814,11 @@ Respon ÚNICAMENT amb un objecte JSON vàlid amb aquest format exacte:
     setVal("inp-gly-mean", v(day.glyMean));
     setVal("inp-gly-max", v(day.glyMax));
     setVal("inp-insulin-24h", v(day.insulin24h));
-    setVal("inp-insulin-rate", v(day.insulinRate));
-    setVal("inp-insulin-basal", v(day.insulinBasal));
+    setVal("inp-lab-phosphate", v(day.labPhosphate));
+    setVal("inp-lab-ast", v(day.labAst));
+    setVal("inp-lab-alt", v(day.labAlt));
+    setVal("inp-lab-ggt", v(day.labGgt));
+    setVal("inp-lab-fa", v(day.labFa));
     setVal("inp-lab-tg", v(day.labTg));
     setVal("inp-lab-iron", v(day.labIron));
     setVal("inp-lab-ferritin", v(day.labFerritin));
@@ -2801,15 +2830,6 @@ Respon ÚNICAMENT amb un objecte JSON vàlid amb aquest format exacte:
     setVal("inp-lab-pcr", v(day.labPcr));
     setVal("inp-lab-albumin", v(day.labAlbumin));
     setVal("inp-lab-prealbumin", v(day.labPrealbumin));
-
-    // 1. Alertes GI
-    const giEl = document.getElementById("gi-protocol-alerts");
-    if (giEl) {
-      const gi = buildGiAlerts(day);
-      giEl.innerHTML = gi.length
-        ? alertsToHtml(gi)
-        : `<div class="alert-box alert-success" style="margin-top:8px;">✅ Bona tolerància gastrointestinal: es pot mantenir / progressar l'aport enteral segons objectius.</div>`;
-    }
 
     // 2. UCR i Balanç Nitrogenat
     const ucrEl = document.getElementById("ucr-and-nbal-results");
@@ -2855,35 +2875,62 @@ Respon ÚNICAMENT amb un objecte JSON vàlid amb aquest format exacte:
       ucrEl.innerHTML = html;
     }
 
-    // 3. Taula setmanal de glicèmies i insulina
+    // 3. Taula històrica real de cada dia del pacient (es desa directament a cada dia)
+    const theadEl = document.getElementById("weekly-glycemia-thead");
     const tb = document.getElementById("weekly-glycemia-tbody");
     if (tb) {
-      const rows = m.weekly.rows;
-      const cellIn = (field, i, val, step) =>
-        `<td class="num"><input type="number" class="form-control weekly-gly-input" data-field="${field}" data-idx="${i}" step="${step}" min="0" value="${val === null ? "" : val}" style="width:72px; text-align:right; padding:4px 6px;"></td>`;
-      const todayCell = (val, dec) => `<td class="num" style="background:var(--primary-soft); font-weight:800;">${val === null ? "—" : fmt(val, dec)}</td>`;
+      const rows = m.weekly.rows || [];
+      if (theadEl) {
+        theadEl.innerHTML = `
+          <tr>
+            <th>Historial diari</th>
+            ${rows
+              .map((r) => {
+                const lbl = r.location === "PRE_UCI" ? `Pre ${Math.abs(r.dayNumber)}` : `Dia ${r.dayNumber}`;
+                const dtShort = r.date ? r.date.slice(5).split("-").reverse().join("/") : "";
+                return `<th class="num" style="${r.isActive ? "background:var(--primary-soft); color:var(--primary-dark);" : ""}">
+                  ${lbl}${r.isActive ? " ★" : ""}${dtShort ? `<div style="font-size:10px; font-weight:600; color:var(--text-muted);">${dtShort}</div>` : ""}
+                </th>`;
+              })
+              .join("")}
+            <th class="num">Mitjana 7d</th>
+          </tr>
+        `;
+      }
+      const cellIn = (field, dIdx, val, isAct) =>
+        `<td class="num" style="${isAct ? "background:var(--primary-soft);" : ""}"><input type="number" class="form-control weekly-gly-input" data-field="${field}" data-day-idx="${dIdx}" step="1" min="0" value="${val === null ? "" : val}" style="width:70px; text-align:right; padding:4px 6px; ${isAct ? "font-weight:800;" : ""}"></td>`;
+
       tb.innerHTML = `
         <tr>
           <td><strong>Glicèmia mitjana (mg/dL)</strong></td>
-          ${rows.slice(0, 6).map((r, i) => cellIn("glyMean", i, r.glyMean, 1)).join("")}
-          ${todayCell(rows[6].glyMean, 0)}
+          ${rows.map((r) => cellIn("glyMean", r.dayIndex, r.glyMean, r.isActive)).join("")}
           <td class="num"><strong>${m.weekly.glyMean7d === null ? "—" : fmt(m.weekly.glyMean7d, 0)}</strong></td>
         </tr>
         <tr>
-          <td><strong>Insulina total (UI/24h)</strong></td>
-          ${rows.slice(0, 6).map((r, i) => cellIn("insulin", i, r.insulin, 1)).join("")}
-          ${todayCell(rows[6].insulin, 0)}
+          <td><strong>Glicèmia màxima (mg/dL)</strong></td>
+          ${rows.map((r) => cellIn("glyMax", r.dayIndex, r.glyMax, r.isActive)).join("")}
+          <td class="num">—</td>
+        </tr>
+        <tr>
+          <td><strong>Insulina 24h (UI/24h)</strong></td>
+          ${rows.map((r) => cellIn("insulin24h", r.dayIndex, r.insulin, r.isActive)).join("")}
           <td class="num"><strong>${m.weekly.insulinMean7d === null ? "—" : fmt(m.weekly.insulinMean7d, 1)}</strong></td>
         </tr>
       `;
       tb.querySelectorAll(".weekly-gly-input").forEach((inp) => {
-        inp.addEventListener("change", () => {
-          const i = Number(inp.getAttribute("data-idx"));
+        const persistCell = (doRender) => {
+          const dIdx = Number(inp.getAttribute("data-day-idx"));
           const f = inp.getAttribute("data-field");
-          day.weeklyGly[i][f] = numOrNull(inp.value);
-          saveState();
-          renderAll();
-        });
+          const targetDay = patient.days && patient.days[dIdx];
+          if (targetDay && (f === "glyMean" || f === "glyMax" || f === "insulin24h")) {
+            targetDay[f] = numOrNull(inp.value);
+            targetDay.updatedAt = new Date().toISOString();
+            saveState();
+            if (doRender) renderAll();
+          }
+        };
+        inp.addEventListener("input", () => persistCell(false));
+        inp.addEventListener("change", () => persistCell(true));
       });
     }
 
@@ -2907,17 +2954,12 @@ Respon ÚNICAMENT amb un objecte JSON vàlid amb aquest format exacte:
         <div class="calc-stat-box highlight">
           <div class="stat-title">IRI · UI INSULINA / g HC</div>
           <div class="stat-num">${iri && iri.perGCarbs !== null ? fmt(iri.perGCarbs, 2) : "—"}</div>
-          <div class="stat-formula">${iri ? `${fmt(iri.totalInsulin, 0)} UI / ${fmt(m.totals.carbsG, 0)} g HC aportats (totes les vies)` : "Introdueix la insulina d'avui"}</div>
+          <div class="stat-formula">${iri ? `${fmt(iri.totalInsulin, 0)} UI / ${fmt(m.totals.carbsG, 0)} g HC aportats (totes les vies)` : "Introdueix la insulina 24h d'avui"}</div>
         </div>
         <div class="calc-stat-box">
           <div class="stat-title">INSULINA / kg / DIA</div>
           <div class="stat-num">${iri && iri.perKg !== null ? fmt(iri.perKg, 2) : "—"} UI/kg</div>
           <div class="stat-formula">Mitjana 7d: ${m.weekly.insulinPerKg7d === null ? "—" : fmt(m.weekly.insulinPerKg7d, 2) + " UI/kg/d"}</div>
-        </div>
-        <div class="calc-stat-box">
-          <div class="stat-title">PRODUCTE BIC × GLICÈMIA</div>
-          <div class="stat-num">${iri && iri.rateXGly !== null ? fmt(iri.rateXGly, 2) : "—"}</div>
-          <div class="stat-formula">(UI/h × Glicèmia mg/dL) / 100</div>
         </div>
         <div class="calc-stat-box">
           <div class="stat-title">TENDÈNCIA 7 DIES (${m.weekly.daysRecorded} dies)</div>
@@ -2927,11 +2969,11 @@ Respon ÚNICAMENT amb un objecte JSON vàlid amb aquest format exacte:
       `;
     }
 
-    // 4. Analítica setmanal
+    // 4. Analítica diària / setmanal / metabòlica
     const labsEl = document.getElementById("weekly-labs-alerts");
     if (labsEl) {
       const labs = buildLabAlerts(day);
-      labsEl.innerHTML = labs.length ? alertsToHtml(labs) : `<div style="font-size:12.5px; color:var(--text-light);">Introdueix els paràmetres analítics setmanals per veure'n la interpretació.</div>`;
+      labsEl.innerHTML = labs.length ? alertsToHtml(labs) : `<div style="font-size:12.5px; color:var(--text-light);">Introdueix els paràmetres analítics diaris o setmanals per veure'n la interpretació.</div>`;
     }
   }
 
@@ -3087,7 +3129,7 @@ Respon ÚNICAMENT amb un objecte JSON vàlid amb aquest format exacte:
         <div style="margin-bottom:6px;"><strong>UCR:</strong> ${m.ucr ? `${fmt(m.ucr.ucrSI, 0)} (BUN/Cr ${fmt(m.ucr.bunCr, 1)})` : "No registrat"}</div>
         <div style="margin-bottom:6px;"><strong>Resistència insulina:</strong> ${m.iri ? `${fmt(m.iri.totalInsulin, 0)} UI/24h · ${m.iri.perGCarbs !== null ? fmt(m.iri.perGCarbs, 2) + " UI/g HC" : "-"} · ${m.iri.perKg !== null ? fmt(m.iri.perKg, 2) + " UI/kg" : "-"}` : "No registrat"}${m.weekly.insulinTrendPct !== null ? ` · Tendència 7d ${m.weekly.insulinTrendPct > 0 ? "+" : ""}${fmt(m.weekly.insulinTrendPct, 0)}%` : ""}</div>
         <div style="margin-bottom:6px;"><strong>Tolerància GI:</strong> ${gi.length ? `<span class="badge badge-warning">${gi.length} incidència(es)</span>` : '<span class="badge badge-success">Correcta</span>'}</div>
-        <div><strong>Analítica setmanal:</strong> ${labs.length ? `<span class="badge badge-danger">${labs.length} alerta(es)</span>` : "Sense alertes"}</div>
+        <div><strong>Analítica diària/setmanal:</strong> ${labs.length ? `<span class="badge badge-danger">${labs.length} alerta(es)</span>` : "Sense alertes"}</div>
       `;
     }
 
@@ -3243,10 +3285,15 @@ Respon ÚNICAMENT amb un objecte JSON vàlid amb aquest format exacte:
     }
     if (m.iri || numOrNull(day.glyMean) !== null) {
       lines.push(
-        `- Glicèmia mitjana ${day.glyMean ?? "-"} mg/dL (màx ${day.glyMax ?? "-"}) | Insulina ${m.iri ? fmt(m.iri.totalInsulin, 0) : "-"} UI/24h${numOrNull(day.insulinRate) !== null ? ` (BIC ${day.insulinRate} UI/h)` : ""} | IRI: ${m.iri && m.iri.perGCarbs !== null ? fmt(m.iri.perGCarbs, 2) + " UI/g HC" : "-"}, ${m.iri && m.iri.perKg !== null ? fmt(m.iri.perKg, 2) + " UI/kg/d" : "-"}${m.weekly.insulinTrendPct !== null ? ` | Tendència insulina 7d: ${m.weekly.insulinTrendPct > 0 ? "+" : ""}${fmt(m.weekly.insulinTrendPct, 0)}%` : ""}`
+        `- Glicèmia mitjana ${day.glyMean ?? "-"} mg/dL (màx ${day.glyMax ?? "-"}) | Insulina ${m.iri ? fmt(m.iri.totalInsulin, 0) : "-"} UI/24h | IRI: ${m.iri && m.iri.perGCarbs !== null ? fmt(m.iri.perGCarbs, 2) + " UI/g HC" : "-"}, ${m.iri && m.iri.perKg !== null ? fmt(m.iri.perKg, 2) + " UI/kg/d" : "-"}${m.weekly.insulinTrendPct !== null ? ` | Tendència insulina 7d: ${m.weekly.insulinTrendPct > 0 ? "+" : ""}${fmt(m.weekly.insulinTrendPct, 0)}%` : ""}`
       );
     }
     const labParts = [];
+    if (numOrNull(day.labPhosphate) !== null) labParts.push(`Fosfat ${day.labPhosphate} mg/dL`);
+    if (numOrNull(day.labAst) !== null) labParts.push(`AST ${day.labAst} U/L`);
+    if (numOrNull(day.labAlt) !== null) labParts.push(`ALT ${day.labAlt} U/L`);
+    if (numOrNull(day.labGgt) !== null) labParts.push(`gGT ${day.labGgt} U/L`);
+    if (numOrNull(day.labFa) !== null) labParts.push(`FA ${day.labFa} U/L`);
     if (numOrNull(day.labTg) !== null) labParts.push(`TG ${day.labTg} mg/dL`);
     if (numOrNull(day.labIron) !== null) labParts.push(`Fe ${day.labIron} µg/dL`);
     if (numOrNull(day.labFerritin) !== null) labParts.push(`Ferritina ${day.labFerritin} ng/mL`);
@@ -3258,7 +3305,7 @@ Respon ÚNICAMENT amb un objecte JSON vàlid amb aquest format exacte:
     if (numOrNull(day.labPcr) !== null) labParts.push(`PCR ${day.labPcr} mg/L`);
     if (numOrNull(day.labAlbumin) !== null) labParts.push(`Albúmina ${day.labAlbumin} g/L`);
     if (numOrNull(day.labPrealbumin) !== null) labParts.push(`Prealbúmina ${day.labPrealbumin} mg/dL`);
-    if (labParts.length) lines.push(`- Analítica setmanal: ${labParts.join(" | ")}`);
+    if (labParts.length) lines.push(`- Analítica diària/setmanal: ${labParts.join(" | ")}`);
     if (day.clinicalNotes) {
       lines.push(`- Observacions: ${day.clinicalNotes}`);
     }
@@ -3517,6 +3564,18 @@ Respon ÚNICAMENT amb un objecte JSON vàlid amb aquest format exacte:
     weight: false,
     glyMean: false,
     insulin: false,
+    phosphate: false,
+    ast: false,
+    alt: false,
+    ggt: false,
+    fa: false,
+    tg: false,
+    iron: false,
+    ferritin: false,
+    transferrin: false,
+    tsi: false,
+    vitd: false,
+    thiamine: false,
     pcr: false,
     albumin: false,
     prealbumin: false
@@ -3544,48 +3603,24 @@ Respon ÚNICAMENT amb un objecte JSON vàlid amb aquest format exacte:
     ];
 
     const overlayVarDefs = [
-      {
-        key: "weight",
-        label: "⚖️ Pes (kg)",
-        unit: "kg",
-        color: "#0f172a",
-        getVal: (d, dm) => numOrNull(dm.anthropometry.actualWeight)
-      },
-      {
-        key: "glyMean",
-        label: "🩸 Glicèmia mitjana (mg/dL)",
-        unit: "mg/dL",
-        color: "#ea580c",
-        getVal: (d) => numOrNull(d.glyMean)
-      },
-      {
-        key: "insulin",
-        label: "💉 Insulina (UI/24h)",
-        unit: "UI",
-        color: "#7c3aed",
-        getVal: (d, dm) => (dm.iri && dm.iri.totalInsulin > 0 ? dm.iri.totalInsulin : numOrNull(d.insulin24h))
-      },
-      {
-        key: "pcr",
-        label: "🔥 PCR (mg/L)",
-        unit: "mg/L",
-        color: "#b91c1c",
-        getVal: (d) => numOrNull(d.labPcr)
-      },
-      {
-        key: "albumin",
-        label: "🧪 Albúmina (g/L)",
-        unit: "g/L",
-        color: "#0891b2",
-        getVal: (d) => numOrNull(d.labAlbumin)
-      },
-      {
-        key: "prealbumin",
-        label: "🧬 Prealbúmina (mg/dL)",
-        unit: "mg/dL",
-        color: "#059669",
-        getVal: (d) => numOrNull(d.labPrealbumin)
-      }
+      { key: "weight", label: "⚖️ Pes (kg)", unit: "kg", color: "#0f172a", dec: 1, getVal: (d, dm) => numOrNull(dm.anthropometry.actualWeight) },
+      { key: "glyMean", label: "🩸 Glicèmia mitjana (mg/dL)", unit: "mg/dL", color: "#ea580c", dec: 0, getVal: (d) => numOrNull(d.glyMean) },
+      { key: "insulin", label: "💉 Insulina 24h (UI)", unit: "UI", color: "#7c3aed", dec: 0, getVal: (d) => numOrNull(d.insulin24h) },
+      { key: "phosphate", label: "🦴 Fosfat (mg/dL)", unit: "mg/dL", color: "#0284c7", dec: 1, getVal: (d) => numOrNull(d.labPhosphate) },
+      { key: "ast", label: "🧬 AST (U/L)", unit: "U/L", color: "#be123c", dec: 0, getVal: (d) => numOrNull(d.labAst) },
+      { key: "alt", label: "🧬 ALT (U/L)", unit: "U/L", color: "#e11d48", dec: 0, getVal: (d) => numOrNull(d.labAlt) },
+      { key: "ggt", label: "🧪 gGT (U/L)", unit: "U/L", color: "#9333ea", dec: 0, getVal: (d) => numOrNull(d.labGgt) },
+      { key: "fa", label: "🧪 FA (U/L)", unit: "U/L", color: "#6d28d9", dec: 0, getVal: (d) => numOrNull(d.labFa) },
+      { key: "tg", label: "💧 Triglicèrids (mg/dL)", unit: "mg/dL", color: "#d97706", dec: 0, getVal: (d) => numOrNull(d.labTg) },
+      { key: "iron", label: "🧲 Ferro (µg/dL)", unit: "µg/dL", color: "#475569", dec: 0, getVal: (d) => numOrNull(d.labIron) },
+      { key: "ferritin", label: "🧲 Ferritina (ng/mL)", unit: "ng/mL", color: "#334155", dec: 0, getVal: (d) => numOrNull(d.labFerritin) },
+      { key: "transferrin", label: "🧲 Transferrina (mg/dL)", unit: "mg/dL", color: "#64748b", dec: 0, getVal: (d) => numOrNull(d.labTransferrin) },
+      { key: "tsi", label: "🧲 IST (%)", unit: "%", color: "#0369a1", dec: 0, getVal: (d) => numOrNull(d.labTsi) },
+      { key: "vitd", label: "☀️ Vitamina D (ng/mL)", unit: "ng/mL", color: "#ca8a04", dec: 0, getVal: (d) => numOrNull(d.labVitD) },
+      { key: "thiamine", label: "💊 Tiamina B1 (nmol/L)", unit: "nmol/L", color: "#15803d", dec: 0, getVal: (d) => numOrNull(d.labThiamine) },
+      { key: "pcr", label: "🔥 PCR (mg/L)", unit: "mg/L", color: "#b91c1c", dec: 1, getVal: (d) => numOrNull(d.labPcr) },
+      { key: "albumin", label: "🧪 Albúmina (g/L)", unit: "g/L", color: "#0891b2", dec: 1, getVal: (d) => numOrNull(d.labAlbumin) },
+      { key: "prealbumin", label: "🧬 Prealbúmina (mg/dL)", unit: "mg/dL", color: "#059669", dec: 1, getVal: (d) => numOrNull(d.labPrealbumin) }
     ];
 
     if (legendEl) {
@@ -3747,7 +3782,7 @@ Respon ÚNICAMENT amb un objecte JSON vàlid amb aquest format exacte:
         pts.forEach((pt) => {
           overlaysSvg += `<circle cx="${pt.cx}" cy="${pt.y}" r="4.2" fill="${ov.color}" stroke="#fff" stroke-width="1.4"/>`;
           const offsetY = activeOverlayIndex % 2 === 0 ? -9 : 14;
-          overlaysSvg += `<text x="${pt.cx}" y="${pt.y + offsetY}" text-anchor="middle" font-size="9.5" font-weight="800" fill="${ov.color}">${fmt(pt.v, ov.key === "albumin" || ov.key === "prealbumin" || ov.key === "weight" ? 1 : 0)} ${ov.unit}</text>`;
+          overlaysSvg += `<text x="${pt.cx}" y="${pt.y + offsetY}" text-anchor="middle" font-size="9.5" font-weight="800" fill="${ov.color}">${fmt(pt.v, ov.dec ?? 0)} ${ov.unit}</text>`;
         });
 
         // Etiqueta resum a la columna dreta
@@ -4054,23 +4089,33 @@ Respon ÚNICAMENT amb un objecte JSON vàlid amb aquest format exacte:
     nextD.monitoringVisited = false;
     nextD.currentScreen = 4;
 
-    // Desplaça el registre setmanal de glicèmies/insulina: el dia d'avui passa a ser "Ahir"
-    const curTotalIns =
-      numOrNull(curDay.insulin24h) !== null || numOrNull(curDay.insulinBasal) !== null
-        ? (numOrNull(curDay.insulin24h) || 0) + (numOrNull(curDay.insulinBasal) || 0)
-        : null;
-    const prevWeek = Array.isArray(curDay.weeklyGly) && curDay.weeklyGly.length === 6 ? curDay.weeklyGly : createBlankDay(1).weeklyGly;
-    nextD.weeklyGly = [...prevWeek.slice(1).map((r) => ({ ...r })), { glyMean: numOrNull(curDay.glyMean), insulin: curTotalIns }];
+    // Glicèmia, insulina, tolerància GI i analítica del nou dia es reinicien (cada dia desa els seus valors propis)
     nextD.glyMean = null;
     nextD.glyMax = null;
     nextD.insulin24h = null;
-    // Tolerància GI i paràmetres diaris es reinicien (l'analítica setmanal es manté fins a la propera)
+    nextD.labUreaPlasma = null;
+    nextD.labCreatinine = null;
+    nextD.urea24hG = null;
+    nextD.labPhosphate = null;
+    nextD.labAst = null;
+    nextD.labAlt = null;
+    nextD.labGgt = null;
+    nextD.labFa = null;
+    nextD.labTg = null;
+    nextD.labIron = null;
+    nextD.labFerritin = null;
+    nextD.labTransferrin = null;
+    nextD.labTsi = null;
+    nextD.labVitD = null;
+    nextD.labThiamine = null;
+    nextD.labPcr = null;
+    nextD.labAlbumin = null;
+    nextD.labPrealbumin = null;
     nextD.giVrgMl = 0;
     nextD.giVomiting = "no";
     nextD.giDiarrheaCount = 0;
     nextD.giDistension = "normal";
     nextD.giConstipationDays = 0;
-    nextD.urea24hG = null;
     nextD.clinicalNotes = "";
 
     if (targetLocation === "PLANTA") {
@@ -4084,7 +4129,6 @@ Respon ÚNICAMENT amb un objecte JSON vàlid amb aquest format exacte:
       nextD.citrateRateMlH = 0;
       nextD.clevidipineVolumeMl = 0;
       nextD.clevidipineRateMlH = 0;
-      nextD.insulinRate = null;
       nextD.npActive = false;
     }
 
@@ -4378,19 +4422,6 @@ Respon ÚNICAMENT amb un objecte JSON vàlid amb aquest format exacte:
     };
     document.getElementById("btn-auto-calc-scales")?.addEventListener("click", resetAutoScales);
     document.getElementById("badge-auto-sync-status")?.addEventListener("click", resetAutoScales);
-
-    // Botó 1-clic per marcar Tolerància GI Normal a Pantalla 9
-    document.getElementById("btn-gi-normal-quick")?.addEventListener("click", () => {
-      const d = getActiveDay();
-      d.giVrgMl = 0;
-      d.giVomiting = "no";
-      d.giConstipationDays = 0;
-      d.giDiarrheaCount = 0;
-      d.giDistension = "normal";
-      d.monitoringVisited = true;
-      saveState();
-      renderAll();
-    });
 
     // Botons ràpids a la Pantalla 1 (Exemple o Nou)
     document.getElementById("btn-load-demo-patient")?.addEventListener("click", () => {
@@ -5156,8 +5187,11 @@ Respon ÚNICAMENT amb un objecte JSON vàlid amb aquest format exacte:
       ["inp-gly-mean", "glyMean"],
       ["inp-gly-max", "glyMax"],
       ["inp-insulin-24h", "insulin24h"],
-      ["inp-insulin-rate", "insulinRate"],
-      ["inp-insulin-basal", "insulinBasal"],
+      ["inp-lab-phosphate", "labPhosphate"],
+      ["inp-lab-ast", "labAst"],
+      ["inp-lab-alt", "labAlt"],
+      ["inp-lab-ggt", "labGgt"],
+      ["inp-lab-fa", "labFa"],
       ["inp-lab-tg", "labTg"],
       ["inp-lab-iron", "labIron"],
       ["inp-lab-ferritin", "labFerritin"],
