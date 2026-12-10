@@ -1,14 +1,14 @@
-const CACHE_NAME = "nutricare-offline-v15";
+const CACHE_NAME = "nutricare-offline-v16";
 const ASSETS_TO_CACHE = [
   "./",
   "./index.html",
   "./foto-agent.html",
-  "./css/styles.css",
-  "./js/data.js",
-  "./js/app.js",
-  "./js/phoenix-study.js",
-  "./js/phoenix-auth.js",
-  "./js/phoenix-sync.js",
+  "./css/styles.css?v=16",
+  "./js/data.js?v=16",
+  "./js/app.js?v=16",
+  "./js/phoenix-study.js?v=16",
+  "./js/phoenix-auth.js?v=16",
+  "./js/phoenix-sync.js?v=16",
   "./manifest.json",
   "./manifest-agent.json",
   "./favicon.ico",
@@ -18,12 +18,18 @@ const ASSETS_TO_CACHE = [
   "./icon-512.png"
 ];
 
-// Instal·lació: descarrega i guarda tots els fitxers de l'App a la memòria del mòbil
+// Instal·lació: descarrega sempre la versió més recent (sense caché HTTP antiga) i la guarda offline
 self.addEventListener("install", (event) => {
   self.skipWaiting();
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => {
-      return cache.addAll(ASSETS_TO_CACHE);
+      return Promise.all(
+        ASSETS_TO_CACHE.map((url) =>
+          fetch(new Request(url, { cache: "no-cache" }))
+            .then((res) => (res && res.ok ? cache.put(url, res) : null))
+            .catch(() => null)
+        )
+      );
     })
   );
 });
@@ -70,7 +76,7 @@ self.addEventListener("fetch", (event) => {
         });
       }, 2500);
 
-      fetch(event.request)
+      fetch(event.request, { cache: "no-cache" })
         .then((networkResponse) => {
           clearTimeout(timeoutId);
           if (networkResponse && networkResponse.status === 200) {
