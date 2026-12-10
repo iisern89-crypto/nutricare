@@ -15,7 +15,7 @@
   <link rel="apple-touch-icon" href="apple-touch-icon.png?v=phx3">
   <link rel="manifest" href="manifest.json?v=phx3">
   <title>Phoenix-ICU · UCI → Planta</title>
-  <link rel="stylesheet" href="css/styles.css">
+  <link rel="stylesheet" href="css/styles.css?v=16">
 </head>
 <body>
 
@@ -31,7 +31,7 @@
             <span class="brand-tag">UCI → Planta</span>
             <span id="offline-status-pill" class="brand-tag" style="display:none; background:#f59e0b; color:#fff;">📴 Offline</span>
           </h1>
-          <div class="brand-subtitle">Suport Nutricional i Validació Clínica</div>
+          <div class="brand-subtitle">Suport Nutricional i Validació Clínica · <strong>v16</strong></div>
         </div>
       </div>
       <div class="header-actions no-print">
@@ -1826,7 +1826,8 @@
         <div class="drawer-section-title">Passos del Flux Clínic</div>
         <div id="drawer-steps-list" style="display:flex; flex-direction:column; gap:5px;"></div>
       </div>
-      <div class="drawer-footer">
+      <div class="drawer-footer" style="display:flex; flex-direction:column; gap:6px;">
+        <button type="button" class="btn btn-sm btn-outline" id="drawer-btn-force-update" style="width:100%; justify-content:center;">🔄 Actualitzar App (v16)</button>
         <button type="button" class="btn btn-sm btn-danger-outline" id="drawer-btn-logout" style="width:100%; justify-content:center;">🚪 Canviar de perfil / Tancar sessió</button>
       </div>
     </aside>
@@ -1976,17 +1977,43 @@
     </div>
   </div>
 
-  <script src="js/data.js"></script>
-  <script src="js/app.js"></script>
-  <script src="js/phoenix-study.js"></script>
-  <script src="js/phoenix-auth.js"></script>
-  <script src="js/phoenix-sync.js"></script>
+  <script src="js/data.js?v=16"></script>
+  <script src="js/app.js?v=16"></script>
+  <script src="js/phoenix-study.js?v=16"></script>
+  <script src="js/phoenix-auth.js?v=16"></script>
+  <script src="js/phoenix-sync.js?v=16"></script>
   <script>
     if ("serviceWorker" in navigator) {
+      let swReloading = false;
+      navigator.serviceWorker.addEventListener("controllerchange", () => {
+        if (swReloading) return;
+        swReloading = true;
+        window.location.reload();
+      });
       window.addEventListener("load", () => {
-        navigator.serviceWorker.register("./sw.js").catch(() => {});
+        navigator.serviceWorker
+          .register("./sw.js?v=16", { updateViaCache: "none" })
+          .then((reg) => {
+            try { reg.update(); } catch (e) {}
+          })
+          .catch(() => {});
       });
     }
+    document.getElementById("drawer-btn-force-update")?.addEventListener("click", async () => {
+      try {
+        if ("caches" in window) {
+          const keys = await caches.keys();
+          await Promise.all(keys.map((k) => caches.delete(k)));
+        }
+        if ("serviceWorker" in navigator) {
+          const regs = await navigator.serviceWorker.getRegistrations();
+          await Promise.all(regs.map((r) => r.unregister()));
+        }
+      } catch (e) {}
+      const url = new URL(window.location.href);
+      url.searchParams.set("refresh", String(Date.now()));
+      window.location.replace(url.toString());
+    });
     function updateOfflineIndicator() {
       const pill = document.getElementById("offline-status-pill");
       if (pill) pill.style.display = navigator.onLine ? "none" : "inline-block";
