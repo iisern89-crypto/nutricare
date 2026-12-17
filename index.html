@@ -15,7 +15,7 @@
   <link rel="apple-touch-icon" href="apple-touch-icon.png?v=phx3">
   <link rel="manifest" href="manifest.json?v=phx3">
   <title>Phoenix-ICU · UCI → Planta</title>
-  <link rel="stylesheet" href="css/styles.css?v=19">
+  <link rel="stylesheet" href="css/styles.css?v=20">
 </head>
 <body>
 
@@ -31,7 +31,7 @@
             <span class="brand-tag">UCI → Planta</span>
             <span id="offline-status-pill" class="brand-tag" style="display:none; background:#f59e0b; color:#fff;">📴 Offline</span>
           </h1>
-          <div class="brand-subtitle">Suport Nutricional i Validació Clínica · <strong>v19</strong></div>
+          <div class="brand-subtitle">Suport Nutricional i Validació Clínica · <strong>v20</strong></div>
         </div>
       </div>
       <div class="header-actions no-print">
@@ -252,7 +252,7 @@
             </div>
           </div>
           <div class="form-group">
-            <label>Pes Actual <span class="req-star">*</span></label>
+            <label>Pes a l'ingrés <span class="req-star">*</span></label>
             <div class="input-addon">
               <input type="number" id="inp-admission-weight" class="form-control" min="25" max="300" step="0.1" placeholder="75">
               <span class="addon-unit">kg</span>
@@ -1692,17 +1692,18 @@
 
   <!-- MODAL 1: GRÀFICA EVOLUTIVA INTERACTIVA -->
   <div class="modal-backdrop" id="modal-evolution">
-    <div class="modal-window" style="max-width:940px;">
+    <div class="modal-window" style="max-width:1080px;">
       <div class="modal-header">
         <div>
-          <h3 style="font-size:15.5px;">📈 Gràfica Evolutiva Nutricional i Metabòlica</h3>
-          <div style="font-size:11px; color:#99f6e4; margin-top:2px;">Aports per via (colors), objectius kcal/kg i variables clíniques seleccionables</div>
+          <h3 style="font-size:15.5px;">📈 Gràfica Evolutiva Nutricional, Adequació i Metabòlica</h3>
+          <div style="font-size:11px; color:#99f6e4; margin-top:2px;">Energia, Proteïnes, % Adequació i panell sincronitzat separat per a paràmetres clínics i analítics</div>
         </div>
         <button type="button" class="btn btn-sm modal-close-btn" id="btn-close-evolution-modal" data-close-modal="modal-evolution">✕ Tancar</button>
       </div>
       <div class="modal-body" style="background:#f8fafc;">
-        <div id="evolution-legend-bar" style="display:flex; flex-wrap:wrap; gap:8px; margin-bottom:10px;"></div>
-        <div id="evolution-svg-chart" style="margin-bottom:14px;"></div>
+        <div id="evolution-mode-bar" style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; margin-bottom:10px;"></div>
+        <div id="evolution-legend-bar" style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:10px;"></div>
+        <div id="evolution-svg-chart" style="margin-bottom:14px; overflow-x:auto; -webkit-overflow-scrolling:touch;"></div>
         <div id="evolution-vars-selector" style="background:#fff; border:1px solid var(--border); border-radius:10px; padding:12px;"></div>
       </div>
       <div class="modal-footer">
@@ -1827,7 +1828,7 @@
         <div id="drawer-steps-list" style="display:flex; flex-direction:column; gap:5px;"></div>
       </div>
       <div class="drawer-footer" style="display:flex; flex-direction:column; gap:6px;">
-        <button type="button" class="btn btn-sm btn-outline" id="drawer-btn-force-update" style="width:100%; justify-content:center;">🔄 Actualitzar App (v19)</button>
+        <button type="button" class="btn btn-sm btn-outline" id="drawer-btn-force-update" style="width:100%; justify-content:center;">🔄 Actualitzar App (v20)</button>
         <button type="button" class="btn btn-sm btn-danger-outline" id="drawer-btn-logout" style="width:100%; justify-content:center;">🚪 Canviar de perfil / Tancar sessió</button>
       </div>
     </aside>
@@ -1977,11 +1978,11 @@
     </div>
   </div>
 
-  <script src="js/data.js?v=19"></script>
-  <script src="js/app.js?v=19"></script>
-  <script src="js/phoenix-study.js?v=19"></script>
-  <script src="js/phoenix-auth.js?v=19"></script>
-  <script src="js/phoenix-sync.js?v=19"></script>
+  <script src="js/data.js?v=20"></script>
+  <script src="js/app.js?v=20"></script>
+  <script src="js/phoenix-study.js?v=20"></script>
+  <script src="js/phoenix-auth.js?v=20"></script>
+  <script src="js/phoenix-sync.js?v=20"></script>
   <script>
     if ("serviceWorker" in navigator) {
       let swReloading = false;
@@ -1992,7 +1993,7 @@
       });
       window.addEventListener("load", () => {
         navigator.serviceWorker
-          .register("./sw.js?v=19", { updateViaCache: "none" })
+          .register("./sw.js?v=20", { updateViaCache: "none" })
           .then((reg) => {
             try { reg.update(); } catch (e) {}
           })
