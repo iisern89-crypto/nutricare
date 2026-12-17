@@ -1518,7 +1518,7 @@
         <div class="calc-stat-box highlight">
           <div class="stat-title">⚖️ PES DE TREBALL</div>
           <div class="stat-num">${fmt(m.anthropometry.workWeight, 1)} kg</div>
-          <div class="stat-formula">${m.anthropometry.isObeseAdjusted ? "Pes Ajustat (IMC > 30)" : "Pes Actual (IMC ≤ 30)"}</div>
+          <div class="stat-formula">${m.anthropometry.isObeseAdjusted ? "Pes Ajustat (IMC > 30)" : "Pes a l'ingrés (IMC ≤ 30)"}</div>
         </div>
         <div class="calc-stat-box">
           <div class="stat-title">IMC</div>
@@ -3168,7 +3168,7 @@ Respon ÚNICAMENT amb un objecte JSON vàlid amb aquest format exacte:
       lines.push(`Sarcopènia (EWGSOP2): ${m.ewgsop2.diagnosisLabel} [${ewDetails.join(", ")}]`);
     }
     lines.push(
-      `Pes del dia: ${fmt(m.anthropometry.actualWeight, 1)} kg | Pes Ideal: ${fmt(m.anthropometry.idealWeight, 1)} kg | PES DE TREBALL: ${fmt(m.anthropometry.workWeight, 1)} kg ${m.anthropometry.isObeseAdjusted ? "(Pes Ajustat per IMC>30)" : "(Pes Actual)"}`
+      `Pes del dia: ${fmt(m.anthropometry.actualWeight, 1)} kg | Pes Ideal: ${fmt(m.anthropometry.idealWeight, 1)} kg | PES DE TREBALL: ${fmt(m.anthropometry.workWeight, 1)} kg ${m.anthropometry.isObeseAdjusted ? "(Pes Ajustat per IMC>30)" : "(Pes a l'ingrés)"}`
     );
     lines.push("");
     const phaseNameMap = { aguda: "Aguda", aguda_estable: "Aguda estable", estable: "Estable" };
@@ -3556,299 +3556,603 @@ Respon ÚNICAMENT amb un objecte JSON vàlid amb aquest format exacte:
   // MODALS DE SUPORT (GRÀFICA EVOLUTIVA INTERACTIVA I CATÀLEG HUMT)
   // =========================================================================
   const evoChartState = {
+    mode: "energy", // energy | protein | adequacy
     showDayTarget: true,
     ref15: false,
     ref20: false,
     ref25: false,
     ref30: false,
+    pref12: false,
+    pref15: false,
+    pref18: false,
+    pref20: false,
+    // Paràmetres nutricionals i d'adequació (panell inferior sincronitzat)
+    proteinTotal: false,
+    adequacyKcal: false,
+    adequacyProt: false,
+    deficitKcal: false,
+    volumeTotal: false,
+    nBalance: false,
+    ucr: false,
+    // Paràmetres clínics i glicèmia
     weight: false,
     glyMean: false,
+    glyMax: false,
     insulin: false,
+    iri: false,
+    // Analítica diària / setmanal
     phosphate: false,
     ast: false,
     alt: false,
     ggt: false,
     fa: false,
     tg: false,
+    pcr: false,
+    albumin: false,
+    prealbumin: false,
     iron: false,
     ferritin: false,
     transferrin: false,
     tsi: false,
     vitd: false,
-    thiamine: false,
-    pcr: false,
-    albumin: false,
-    prealbumin: false
+    thiamine: false
   };
 
   function renderModals(patient, day) {
+    const modeBarEl = document.getElementById("evolution-mode-bar");
     const chartEl = document.getElementById("evolution-svg-chart");
     const legendEl = document.getElementById("evolution-legend-bar");
     const varsEl = document.getElementById("evolution-vars-selector");
     const list = patient.days.map((d) => ({ day: d, metrics: computeMetrics(patient, d) }));
+    const mode = evoChartState.mode || "energy";
 
     const intakeColors = [
       { key: "nonNutr", label: "No Nutricionals", color: "#8b5cf6" },
-      { key: "oral", label: "Via Oral (Safata)", color: "#22c55e" },
+      { key: "oral", label: "Via Oral (Safata)", color: "#10b981" },
       { key: "sno", label: "Suplements Orals (SNO)", color: "#f59e0b" },
-      { key: "ne", label: "Nutrició Enteral (NE)", color: "#0284c7" },
-      { key: "np", label: "Nutrició Parenteral (NP)", color: "#ec4899" }
+      { key: "ne", label: "Nutrició Enteral (NE)", color: "#38bdf8" },
+      { key: "np", label: "Nutrició Parenteral (NP)", color: "#f472b6" }
     ];
 
-    const refTargetDefs = [
-      { key: "ref15", kcalKg: 15, label: "15 kcal/kg", color: "#d97706" },
-      { key: "ref20", kcalKg: 20, label: "20 kcal/kg", color: "#0d9488" },
-      { key: "ref25", kcalKg: 25, label: "25 kcal/kg", color: "#2563eb" },
-      { key: "ref30", kcalKg: 30, label: "30 kcal/kg", color: "#7c3aed" }
+    const energyRefDefs = [
+      { key: "ref15", valKg: 15, label: "15 kcal/kg", color: "#d97706" },
+      { key: "ref20", valKg: 20, label: "20 kcal/kg", color: "#0d9488" },
+      { key: "ref25", valKg: 25, label: "25 kcal/kg", color: "#2563eb" },
+      { key: "ref30", valKg: 30, label: "30 kcal/kg", color: "#7c3aed" }
+    ];
+
+    const proteinRefDefs = [
+      { key: "pref12", valKg: 1.2, label: "1,2 g/kg", color: "#d97706" },
+      { key: "pref15", valKg: 1.5, label: "1,5 g/kg", color: "#0d9488" },
+      { key: "pref18", valKg: 1.8, label: "1,8 g/kg", color: "#2563eb" },
+      { key: "pref20", valKg: 2.0, label: "2,0 g/kg", color: "#7c3aed" }
     ];
 
     const overlayVarDefs = [
-      { key: "weight", label: "⚖️ Pes (kg)", unit: "kg", color: "#0f172a", dec: 1, getVal: (d, dm) => numOrNull(dm.anthropometry.actualWeight) },
-      { key: "glyMean", label: "🩸 Glicèmia mitjana (mg/dL)", unit: "mg/dL", color: "#ea580c", dec: 0, getVal: (d) => numOrNull(d.glyMean) },
-      { key: "insulin", label: "💉 Insulina 24h (UI)", unit: "UI", color: "#7c3aed", dec: 0, getVal: (d) => numOrNull(d.insulin24h) },
-      { key: "phosphate", label: "🦴 Fosfat (mg/dL)", unit: "mg/dL", color: "#0284c7", dec: 1, getVal: (d) => numOrNull(d.labPhosphate) },
-      { key: "ast", label: "🧬 AST (U/L)", unit: "U/L", color: "#be123c", dec: 0, getVal: (d) => numOrNull(d.labAst) },
-      { key: "alt", label: "🧬 ALT (U/L)", unit: "U/L", color: "#e11d48", dec: 0, getVal: (d) => numOrNull(d.labAlt) },
-      { key: "ggt", label: "🧪 gGT (U/L)", unit: "U/L", color: "#9333ea", dec: 0, getVal: (d) => numOrNull(d.labGgt) },
-      { key: "fa", label: "🧪 FA (U/L)", unit: "U/L", color: "#6d28d9", dec: 0, getVal: (d) => numOrNull(d.labFa) },
-      { key: "tg", label: "💧 Triglicèrids (mg/dL)", unit: "mg/dL", color: "#d97706", dec: 0, getVal: (d) => numOrNull(d.labTg) },
-      { key: "iron", label: "🧲 Ferro (µg/dL)", unit: "µg/dL", color: "#475569", dec: 0, getVal: (d) => numOrNull(d.labIron) },
-      { key: "ferritin", label: "🧲 Ferritina (ng/mL)", unit: "ng/mL", color: "#334155", dec: 0, getVal: (d) => numOrNull(d.labFerritin) },
-      { key: "transferrin", label: "🧲 Transferrina (mg/dL)", unit: "mg/dL", color: "#64748b", dec: 0, getVal: (d) => numOrNull(d.labTransferrin) },
-      { key: "tsi", label: "🧲 IST (%)", unit: "%", color: "#0369a1", dec: 0, getVal: (d) => numOrNull(d.labTsi) },
-      { key: "vitd", label: "☀️ Vitamina D (ng/mL)", unit: "ng/mL", color: "#ca8a04", dec: 0, getVal: (d) => numOrNull(d.labVitD) },
-      { key: "thiamine", label: "💊 Tiamina B1 (nmol/L)", unit: "nmol/L", color: "#15803d", dec: 0, getVal: (d) => numOrNull(d.labThiamine) },
-      { key: "pcr", label: "🔥 PCR (mg/L)", unit: "mg/L", color: "#b91c1c", dec: 1, getVal: (d) => numOrNull(d.labPcr) },
-      { key: "albumin", label: "🧪 Albúmina (g/L)", unit: "g/L", color: "#0891b2", dec: 1, getVal: (d) => numOrNull(d.labAlbumin) },
-      { key: "prealbumin", label: "🧬 Prealbúmina (mg/dL)", unit: "mg/dL", color: "#059669", dec: 1, getVal: (d) => numOrNull(d.labPrealbumin) }
+      // Grup 1: Nutrició i Adequació
+      { group: "nutr", key: "proteinTotal", label: "🥩 Proteïnes totals (g/24h)", short: "Proteïnes", unit: "g", color: "#0f766e", dec: 1, getVal: (d, dm) => numOrNull(dm.totals.proteinG) },
+      { group: "nutr", key: "adequacyKcal", label: "🎯 % Adequació Kcal", short: "Adeq. Kcal", unit: "%", color: "#1d4ed8", dec: 0, getVal: (d, dm) => numOrNull(dm.totals.kcalAdequacyPct) },
+      { group: "nutr", key: "adequacyProt", label: "🎯 % Adequació Proteïnes", short: "Adeq. Prot", unit: "%", color: "#15803d", dec: 0, getVal: (d, dm) => numOrNull(dm.totals.proteinAdequacyPct) },
+      { group: "nutr", key: "deficitKcal", label: "⚡ Balanç/Dèficit Kcal", short: "Balanç Kcal", unit: "kcal", color: "#b45309", dec: 0, getVal: (d, dm) => numOrNull(dm.totals.deficitKcal) },
+      { group: "nutr", key: "volumeTotal", label: "💧 Volum total (ml/24h)", short: "Volum", unit: "ml", color: "#0369a1", dec: 0, getVal: (d, dm) => (dm.totals.volumeMl > 0 ? dm.totals.volumeMl : null) },
+      { group: "nutr", key: "nBalance", label: "🧪 Balanç Nitrogenat (g/24h)", short: "Balanç N", unit: "g", color: "#6d28d9", dec: 1, getVal: (d, dm) => (dm.nitrogen.hasUrea24h ? dm.nitrogen.balance : null) },
+      { group: "nutr", key: "ucr", label: "📈 UCR (Urea/Creatinina)", short: "UCR", unit: "", color: "#9333ea", dec: 0, getVal: (d, dm) => (dm.ucr ? dm.ucr.ucrSI : null) },
+      // Grup 2: Clínica i Glicèmia
+      { group: "clin", key: "weight", label: "⚖️ Pes del dia (kg)", short: "Pes", unit: "kg", color: "#0f172a", dec: 1, getVal: (d, dm) => numOrNull(dm.anthropometry.actualWeight) },
+      { group: "clin", key: "glyMean", label: "🩸 Glicèmia mitjana (mg/dL)", short: "Glic. mitj.", unit: "mg/dL", color: "#c2410c", dec: 0, getVal: (d) => numOrNull(d.glyMean) },
+      { group: "clin", key: "glyMax", label: "🩸 Glicèmia màxima (mg/dL)", short: "Glic. màx.", unit: "mg/dL", color: "#dc2626", dec: 0, getVal: (d) => numOrNull(d.glyMax) },
+      { group: "clin", key: "insulin", label: "💉 Insulina 24h (UI)", short: "Insulina", unit: "UI", color: "#7e22ce", dec: 0, getVal: (d) => numOrNull(d.insulin24h) },
+      { group: "clin", key: "iri", label: "📊 IRI (UI/g HC)", short: "IRI", unit: "UI/g", color: "#a21caf", dec: 2, getVal: (d, dm) => (dm.iri && dm.iri.perGCarbs !== null ? dm.iri.perGCarbs : null) },
+      // Grup 3: Analítica Diària / Setmanal (colors d'alt contrast, Fosfat en indigo fosc #4338ca ben diferent de Via Oral/NE)
+      { group: "lab", key: "phosphate", label: "🦴 Fosfat (mg/dL)", short: "Fosfat", unit: "mg/dL", color: "#4338ca", dec: 1, getVal: (d) => numOrNull(d.labPhosphate) },
+      { group: "lab", key: "ast", label: "🧬 AST (U/L)", short: "AST", unit: "U/L", color: "#9f1239", dec: 0, getVal: (d) => numOrNull(d.labAst) },
+      { group: "lab", key: "alt", label: "🧬 ALT (U/L)", short: "ALT", unit: "U/L", color: "#e11d48", dec: 0, getVal: (d) => numOrNull(d.labAlt) },
+      { group: "lab", key: "ggt", label: "🧪 gGT (U/L)", short: "gGT", unit: "U/L", color: "#6b21a8", dec: 0, getVal: (d) => numOrNull(d.labGgt) },
+      { group: "lab", key: "fa", label: "🧪 FA (U/L)", short: "FA", unit: "U/L", color: "#86198f", dec: 0, getVal: (d) => numOrNull(d.labFa) },
+      { group: "lab", key: "tg", label: "💧 Triglicèrids (mg/dL)", short: "TG", unit: "mg/dL", color: "#d97706", dec: 0, getVal: (d) => numOrNull(d.labTg) },
+      { group: "lab", key: "pcr", label: "🔥 PCR (mg/L)", short: "PCR", unit: "mg/L", color: "#b91c1c", dec: 1, getVal: (d) => numOrNull(d.labPcr) },
+      { group: "lab", key: "albumin", label: "🧪 Albúmina (g/L)", short: "Albúmina", unit: "g/L", color: "#0e7490", dec: 1, getVal: (d) => numOrNull(d.labAlbumin) },
+      { group: "lab", key: "prealbumin", label: "🧬 Prealbúmina (mg/dL)", short: "Prealbúm.", unit: "mg/dL", color: "#047857", dec: 1, getVal: (d) => numOrNull(d.labPrealbumin) },
+      { group: "lab", key: "iron", label: "🧲 Ferro (µg/dL)", short: "Ferro", unit: "µg/dL", color: "#475569", dec: 0, getVal: (d) => numOrNull(d.labIron) },
+      { group: "lab", key: "ferritin", label: "🧲 Ferritina (ng/mL)", short: "Ferritina", unit: "ng/mL", color: "#1e293b", dec: 0, getVal: (d) => numOrNull(d.labFerritin) },
+      { group: "lab", key: "transferrin", label: "🧲 Transferrina (mg/dL)", short: "Transferr.", unit: "mg/dL", color: "#64748b", dec: 0, getVal: (d) => numOrNull(d.labTransferrin) },
+      { group: "lab", key: "tsi", label: "🧲 IST (%)", short: "IST", unit: "%", color: "#0284c7", dec: 0, getVal: (d) => numOrNull(d.labTsi) },
+      { group: "lab", key: "vitd", label: "☀️ Vitamina D (ng/mL)", short: "Vit D", unit: "ng/mL", color: "#a16207", dec: 0, getVal: (d) => numOrNull(d.labVitD) },
+      { group: "lab", key: "thiamine", label: "💊 Tiamina B1 (nmol/L)", short: "Tiamina", unit: "nmol/L", color: "#166534", dec: 0, getVal: (d) => numOrNull(d.labThiamine) }
     ];
 
+    const activeOverlays = overlayVarDefs.filter((ov) => evoChartState[ov.key]);
+
+    // Barra superior de mode principal (Energia / Proteïnes / % Adequació)
+    if (modeBarEl) {
+      const modes = [
+        { id: "energy", label: "🔥 Energia (kcal/24h)" },
+        { id: "protein", label: "🥩 Proteïnes (g/24h)" },
+        { id: "adequacy", label: "📊 % Adequació (Kcal i Prot)" }
+      ];
+      modeBarEl.innerHTML = `
+        <div style="display:flex; flex-wrap:wrap; gap:6px;">
+          ${modes
+            .map(
+              (md) => `
+              <button type="button" class="btn btn-sm ${mode === md.id ? "btn-primary" : "btn-outline"} evo-mode-btn" data-evo-mode="${md.id}" style="font-weight:800;">
+                ${md.label}
+              </button>
+            `
+            )
+            .join("")}
+        </div>
+        ${
+          activeOverlays.length > 0
+            ? `<button type="button" class="btn btn-sm btn-outline" id="btn-evo-clear-vars" style="font-size:11.5px;">✕ Netejar ${activeOverlays.length} paràmetre${activeOverlays.length > 1 ? "s" : ""}</button>`
+            : `<span style="font-size:11.5px; color:var(--text-muted); font-weight:600;">Activa paràmetres a sota per veure'ls en un panell dedicat sense sol·lapament</span>`
+        }
+      `;
+      modeBarEl.querySelectorAll(".evo-mode-btn").forEach((b) => {
+        b.addEventListener("click", () => {
+          evoChartState.mode = b.getAttribute("data-evo-mode") || "energy";
+          renderModals(patient, day);
+        });
+      });
+      document.getElementById("btn-evo-clear-vars")?.addEventListener("click", () => {
+        overlayVarDefs.forEach((ov) => (evoChartState[ov.key] = false));
+        renderModals(patient, day);
+      });
+    }
+
+    // Llegenda del panell nutricional superior
     if (legendEl) {
-      legendEl.innerHTML =
-        intakeColors
-          .map(
-            (ic) => `
-            <span style="display:inline-flex; align-items:center; gap:5px; font-size:11.5px; font-weight:700; background:#fff; border:1px solid #e2e8f0; border-radius:999px; padding:3px 9px;">
-              <span style="width:10px; height:10px; border-radius:3px; background:${ic.color}; display:inline-block;"></span>
-              ${ic.label}
-            </span>
-          `
-          )
-          .join("") +
-        (evoChartState.showDayTarget
-          ? `<span style="display:inline-flex; align-items:center; gap:5px; font-size:11.5px; font-weight:800; background:#fef2f2; color:#b91c1c; border:1px solid #fecaca; border-radius:999px; padding:3px 9px;">
-               <span style="width:14px; border-top:2.5px dashed #dc2626; display:inline-block;"></span>
-               Objectiu del dia (kcal/kg)
-             </span>`
-          : "");
+      if (mode === "adequacy") {
+        legendEl.innerHTML = `
+          <span style="display:inline-flex; align-items:center; gap:5px; font-size:11.5px; font-weight:700; background:#fff; border:1px solid #e2e8f0; border-radius:999px; padding:3px 9px;">
+            <span style="width:10px; height:10px; border-radius:3px; background:#0284c7; display:inline-block;"></span> % Adequació Energia (Kcal)
+          </span>
+          <span style="display:inline-flex; align-items:center; gap:5px; font-size:11.5px; font-weight:700; background:#fff; border:1px solid #e2e8f0; border-radius:999px; padding:3px 9px;">
+            <span style="width:10px; height:10px; border-radius:3px; background:#0d9488; display:inline-block;"></span> % Adequació Proteïnes
+          </span>
+          <span style="display:inline-flex; align-items:center; gap:5px; font-size:11.5px; font-weight:700; background:#f0fdf4; color:#15803d; border:1px solid #bbf7d0; border-radius:999px; padding:3px 9px;">
+            <span style="width:12px; height:10px; border-radius:2px; background:#bbf7d0; display:inline-block;"></span> Franja òptima 80–100%
+          </span>
+        `;
+      } else {
+        const shownRoutes = mode === "protein" ? intakeColors.filter((c) => c.key !== "nonNutr") : intakeColors;
+        legendEl.innerHTML =
+          shownRoutes
+            .map(
+              (ic) => `
+              <span style="display:inline-flex; align-items:center; gap:5px; font-size:11.5px; font-weight:700; background:#fff; border:1px solid #e2e8f0; border-radius:999px; padding:3px 9px;">
+                <span style="width:10px; height:10px; border-radius:3px; background:${ic.color}; display:inline-block;"></span>
+                ${ic.label}
+              </span>
+            `
+            )
+            .join("") +
+          (evoChartState.showDayTarget
+            ? `<span style="display:inline-flex; align-items:center; gap:5px; font-size:11.5px; font-weight:800; background:#fef2f2; color:#b91c1c; border:1px solid #fecaca; border-radius:999px; padding:3px 9px;">
+                 <span style="width:14px; border-top:2.5px dashed #dc2626; display:inline-block;"></span>
+                 Objectiu del dia (${mode === "protein" ? "g/kg" : "kcal/kg"})
+               </span>`
+            : "");
+      }
     }
 
     if (chartEl) {
-      const w = 820,
-        h = 330,
-        padL = 56,
-        padR = 110,
-        padT = 30,
-        padB = 54;
-      const plotW = w - padL - padR,
-        plotH = h - padT - padB;
+      // Amplada dinàmica perquè les columnes i objectius mai quedin atapaïts (scroll horitzontal suau si hi ha >8 dies)
+      const padL = 60,
+        padR = 128,
+        padT = 44,
+        padB = 56;
+      const minColW = 94;
+      const w = Math.max(880, padL + padR + Math.max(1, list.length) * minColW);
+      const plotW = w - padL - padR;
+      const groupW = plotW / Math.max(1, list.length);
+      const dayCenters = list.map((_, i) => padL + i * groupW + groupW / 2);
 
-      // Pes de treball de referència per a línies d'objectius kcal/kg
+      // ======================== PANELL SUPERIOR (NUTRICIÓ) ========================
+      const hTop = 330;
+      const plotH = hTop - padT - padB;
       const refWorkWeight =
         list.length > 0 ? list[list.length - 1].metrics.anthropometry.workWeight || patient.admissionWeightKg || 70 : 70;
-      const activeRefKcals = refTargetDefs.filter((r) => evoChartState[r.key]).map((r) => r.kcalKg * refWorkWeight);
-      const maxK = Math.max(
-        2200,
-        ...list.map((x) => Math.max(x.metrics.totals.kcal, x.metrics.targets.energyKcal) * 1.18),
-        ...activeRefKcals.map((v) => v * 1.12)
-      );
-      const roundedMaxK = Math.ceil(maxK / 500) * 500;
-      const groupW = plotW / Math.max(1, list.length);
-      const barW = Math.min(62, Math.max(24, groupW * 0.52));
 
-      // Graella horitzontal de Kcal
-      let gridSvg = "";
-      const steps = 4;
-      for (let s = 0; s <= steps; s++) {
-        const val = (roundedMaxK / steps) * s;
-        const y = padT + plotH - (val / roundedMaxK) * plotH;
-        gridSvg += `<line x1="${padL}" y1="${y}" x2="${w - padR}" y2="${y}" stroke="#e2e8f0" stroke-width="1"/>`;
-        gridSvg += `<text x="${padL - 8}" y="${y + 4}" text-anchor="end" font-size="10.5" fill="#64748b" font-weight="600">${fmt(val, 0)}</text>`;
-      }
+      let topGridSvg = "";
+      let topRefLinesSvg = "";
+      let topBarsSvg = "";
+      let topTargetSvg = "";
+      let yAxisTitle = "Energia (kcal / 24h)";
 
-      // Línies horitzontals d'objectius de kcal/kg addicionals (15, 20, 25, 30 kcal/kg)
-      let refLinesSvg = "";
-      refTargetDefs.forEach((rf) => {
-        if (!evoChartState[rf.key]) return;
-        const rk = rf.kcalKg * refWorkWeight;
-        const ry = padT + plotH - (rk / roundedMaxK) * plotH;
-        refLinesSvg += `<line x1="${padL}" y1="${ry}" x2="${w - padR}" y2="${ry}" stroke="${rf.color}" stroke-width="1.8" stroke-dasharray="6,4" opacity="0.9"/>`;
-        refLinesSvg += `<rect x="${w - padR + 4}" y="${ry - 9}" width="102" height="18" rx="4" fill="${rf.color}" opacity="0.14"/>`;
-        refLinesSvg += `<text x="${w - padR + 9}" y="${ry + 3.5}" font-size="10" font-weight="800" fill="${rf.color}">${rf.kcalKg} kcal/kg (${fmt(rk, 0)})</text>`;
+      // Guies verticals suaus per dia (alineades amb el panell inferior)
+      let vGuidesTop = "";
+      dayCenters.forEach((cx) => {
+        vGuidesTop += `<line x1="${cx}" y1="${padT}" x2="${cx}" y2="${padT + plotH}" stroke="#f1f5f9" stroke-width="1"/>`;
       });
 
-      // Columnes apilades per 5 colors + punts de línia vermella d'objectiu
-      let barsSvg = "";
-      const targetPts = [];
-      const dayCenters = [];
+      if (mode === "adequacy") {
+        yAxisTitle = "Adequació (%)";
+        const maxPct = Math.max(120, ...list.map((x) => Math.max(x.metrics.totals.kcalAdequacyPct, x.metrics.totals.proteinAdequacyPct) * 1.15));
+        const roundedMax = Math.ceil(maxPct / 20) * 20;
 
-      list.forEach(({ day: d, metrics: dm }, i) => {
-        const cx = padL + i * groupW + groupW / 2;
-        dayCenters.push(cx);
-        const x = cx - barW / 2;
-        let curY = padT + plotH;
+        // Franja òptima 80% - 100%
+        const y100 = padT + plotH - (100 / roundedMax) * plotH;
+        const y80 = padT + plotH - (80 / roundedMax) * plotH;
+        const y70 = padT + plotH - (70 / roundedMax) * plotH;
+        topGridSvg += `<rect x="${padL}" y="${y100}" width="${plotW}" height="${Math.max(1, y80 - y100)}" fill="#dcfce7" opacity="0.55"/>`;
 
-        const segments = [
-          { val: dm.nonNutr.kcal, c: "#8b5cf6" },
-          { val: dm.oralTray.kcal, c: "#22c55e" },
-          { val: dm.supplements.kcal, c: "#f59e0b" },
-          { val: dm.ne.kcal, c: "#0284c7" },
-          { val: dm.np.kcal, c: "#ec4899" }
-        ];
+        const steps = 5;
+        for (let s = 0; s <= steps; s++) {
+          const val = (roundedMax / steps) * s;
+          const y = padT + plotH - (val / roundedMax) * plotH;
+          topGridSvg += `<line x1="${padL}" y1="${y}" x2="${w - padR}" y2="${y}" stroke="#e2e8f0" stroke-width="1"/>`;
+          topGridSvg += `<text x="${padL - 8}" y="${y + 4}" text-anchor="end" font-size="10.5" fill="#64748b" font-weight="600">${fmt(val, 0)}%</text>`;
+        }
 
-        segments.forEach((seg) => {
-          if (seg.val > 0) {
-            const bh = (seg.val / roundedMaxK) * plotH;
-            curY -= bh;
-            barsSvg += `<rect x="${x}" y="${curY}" width="${barW}" height="${Math.max(1.5, bh)}" fill="${seg.c}" rx="1.5"/>`;
-          }
+        // Línies de referència 100% i 70%
+        topRefLinesSvg += `<line x1="${padL}" y1="${y100}" x2="${w - padR}" y2="${y100}" stroke="#15803d" stroke-width="1.8" stroke-dasharray="6,4"/>`;
+        topRefLinesSvg += `<rect x="${w - padR + 6}" y="${y100 - 9}" width="114" height="18" rx="4" fill="#dcfce7"/>`;
+        topRefLinesSvg += `<text x="${w - padR + 12}" y="${y100 + 3.5}" font-size="10" font-weight="800" fill="#15803d">Objectiu 100%</text>`;
+
+        topRefLinesSvg += `<line x1="${padL}" y1="${y70}" x2="${w - padR}" y2="${y70}" stroke="#d97706" stroke-width="1.5" stroke-dasharray="4,4"/>`;
+        topRefLinesSvg += `<rect x="${w - padR + 6}" y="${y70 - 9}" width="114" height="18" rx="4" fill="#fef3c7"/>`;
+        topRefLinesSvg += `<text x="${w - padR + 12}" y="${y70 + 3.5}" font-size="10" font-weight="800" fill="#b45309">Llindar 70%</text>`;
+
+        const subW = Math.min(26, Math.max(14, groupW * 0.28));
+        list.forEach(({ day: d, metrics: dm }, i) => {
+          const cx = dayCenters[i];
+          const kPct = Math.max(0, dm.totals.kcalAdequacyPct || 0);
+          const pPct = Math.max(0, dm.totals.proteinAdequacyPct || 0);
+          const kh = (kPct / roundedMax) * plotH;
+          const ph = (pPct / roundedMax) * plotH;
+          const ky = padT + plotH - kh;
+          const py = padT + plotH - ph;
+
+          topBarsSvg += `<rect x="${cx - subW - 2}" y="${ky}" width="${subW}" height="${Math.max(2, kh)}" fill="#0284c7" rx="3"><title>Dia ${d.dayNumber}: Energia ${fmt(kPct, 0)}% (${fmt(dm.totals.kcal, 0)} / ${fmt(dm.targets.energyKcal, 0)} kcal)</title></rect>`;
+          topBarsSvg += `<text x="${cx - subW / 2 - 2}" y="${Math.max(padT + 10, ky - 5)}" text-anchor="middle" font-size="9.5" font-weight="800" fill="#0369a1">${fmt(kPct, 0)}%</text>`;
+
+          topBarsSvg += `<rect x="${cx + 2}" y="${py}" width="${subW}" height="${Math.max(2, ph)}" fill="#0d9488" rx="3"><title>Dia ${d.dayNumber}: Proteïnes ${fmt(pPct, 0)}% (${fmt(dm.totals.proteinG, 1)} / ${fmt(dm.targets.proteinG, 1)} g)</title></rect>`;
+          topBarsSvg += `<text x="${cx + subW / 2 + 2}" y="${Math.max(padT + 10, py - 5)}" text-anchor="middle" font-size="9.5" font-weight="800" fill="#0f766e">${fmt(pPct, 0)}%</text>`;
+        });
+      } else {
+        const isProt = mode === "protein";
+        yAxisTitle = isProt ? "Proteïnes (g / 24h)" : "Energia (kcal / 24h)";
+        const activeRefDefs = isProt ? proteinRefDefs : energyRefDefs;
+        const activeRefs = activeRefDefs.filter((r) => evoChartState[r.key]);
+        const activeRefVals = activeRefs.map((r) => r.valKg * refWorkWeight);
+        const rawMax = Math.max(
+          isProt ? 120 : 2200,
+          ...list.map((x) =>
+            isProt
+              ? Math.max(x.metrics.totals.proteinG, x.metrics.targets.proteinG) * 1.24
+              : Math.max(x.metrics.totals.kcal, x.metrics.targets.energyKcal) * 1.24
+          ),
+          ...activeRefVals.map((v) => v * 1.15)
+        );
+        const stepBase = isProt ? 20 : 500;
+        const roundedMax = Math.ceil(rawMax / stepBase) * stepBase;
+        const barW = Math.min(54, Math.max(26, groupW * 0.5));
+
+        const steps = 4;
+        for (let s = 0; s <= steps; s++) {
+          const val = (roundedMax / steps) * s;
+          const y = padT + plotH - (val / roundedMax) * plotH;
+          topGridSvg += `<line x1="${padL}" y1="${y}" x2="${w - padR}" y2="${y}" stroke="#e2e8f0" stroke-width="1"/>`;
+          topGridSvg += `<text x="${padL - 8}" y="${y + 4}" text-anchor="end" font-size="10.5" fill="#64748b" font-weight="600">${fmt(val, 0)}</text>`;
+        }
+
+        activeRefs.forEach((rf) => {
+          const rv = rf.valKg * refWorkWeight;
+          const ry = padT + plotH - (rv / roundedMax) * plotH;
+          topRefLinesSvg += `<line x1="${padL}" y1="${ry}" x2="${w - padR}" y2="${ry}" stroke="${rf.color}" stroke-width="1.8" stroke-dasharray="6,4" opacity="0.9"/>`;
+          topRefLinesSvg += `<rect x="${w - padR + 6}" y="${ry - 9}" width="116" height="18" rx="4" fill="${rf.color}" opacity="0.14"/>`;
+          topRefLinesSvg += `<text x="${w - padR + 11}" y="${ry + 3.5}" font-size="9.5" font-weight="800" fill="${rf.color}">${rf.label} (${fmt(rv, 0)})</text>`;
         });
 
-        const ty = padT + plotH - (dm.targets.energyKcal / roundedMaxK) * plotH;
-        const tKcalKg =
-          dm.anthropometry.workWeight > 0
-            ? dm.targets.energyKcal / dm.anthropometry.workWeight
-            : Number(d.kcalPerKgTarget) || 0;
-        const targetLbl = d.energyMethod === "ic" ? `${fmt(tKcalKg, 0)} kcal/kg (CI)` : `${fmt(tKcalKg, 0)} kcal/kg`;
-        targetPts.push({ cx, ty, targetLbl, kcal: dm.targets.energyKcal });
+        const targetPts = [];
+        list.forEach(({ day: d, metrics: dm }, i) => {
+          const cx = dayCenters[i];
+          const x = cx - barW / 2;
+          let curY = padT + plotH;
 
-        // Etiqueta total sobre la columna
-        const totLabelY = Math.max(padT + 10, curY - 6);
-        barsSvg += `<text x="${cx}" y="${totLabelY}" text-anchor="middle" font-size="10.5" font-weight="800" fill="#0f172a">${fmt(dm.totals.kcal, 0)} kcal</text>`;
+          const segments = isProt
+            ? [
+                { val: dm.oralTray.proteinG, c: "#10b981", name: "Oral" },
+                { val: dm.supplements.proteinG, c: "#f59e0b", name: "SNO" },
+                { val: dm.ne.proteinG, c: "#38bdf8", name: "NE" },
+                { val: dm.np.proteinG, c: "#f472b6", name: "NP" }
+              ]
+            : [
+                { val: dm.nonNutr.kcal, c: "#8b5cf6", name: "No Nutr." },
+                { val: dm.oralTray.kcal, c: "#10b981", name: "Oral" },
+                { val: dm.supplements.kcal, c: "#f59e0b", name: "SNO" },
+                { val: dm.ne.kcal, c: "#38bdf8", name: "NE" },
+                { val: dm.np.kcal, c: "#f472b6", name: "NP" }
+              ];
 
-        // Etiqueta eix X (Dia + Ubicació + Data)
+          segments.forEach((seg) => {
+            if (seg.val > 0) {
+              const bh = (seg.val / roundedMax) * plotH;
+              curY -= bh;
+              topBarsSvg += `<rect x="${x}" y="${curY}" width="${barW}" height="${Math.max(1.5, bh)}" fill="${seg.c}" rx="2"><title>Dia ${d.dayNumber} · ${seg.name}: ${fmt(seg.val, isProt ? 1 : 0)} ${isProt ? "g" : "kcal"}</title></rect>`;
+            }
+          });
+
+          const tVal = isProt ? dm.targets.proteinG : dm.targets.energyKcal;
+          const ty = padT + plotH - (tVal / roundedMax) * plotH;
+          const perKg =
+            dm.anthropometry.workWeight > 0
+              ? tVal / dm.anthropometry.workWeight
+              : Number(isProt ? d.proteinPerKgTarget : d.kcalPerKgTarget) || 0;
+          const targetKey = isProt ? `${fmt(perKg, 1)}` : `${fmt(perKg, 0)}${d.energyMethod === "ic" ? "CI" : ""}`;
+          const targetLbl = isProt
+            ? `${fmt(perKg, 1)} g/kg`
+            : d.energyMethod === "ic"
+              ? `${fmt(perKg, 0)} (CI)`
+              : `${fmt(perKg, 0)} kcal/kg`;
+          const totalVal = isProt ? dm.totals.proteinG : dm.totals.kcal;
+          targetPts.push({ cx, ty, barTopY: curY, targetKey, targetLbl, tVal, totalVal, dayNum: d.dayNumber });
+
+          // Etiqueta total sobre la barra (si està massa a prop de la línia vermella d'objectiu, s'ajusta suaument per evitar xoc)
+          let totLabelY = curY - 7;
+          if (evoChartState.showDayTarget && Math.abs(totLabelY - (ty - 14)) < 18) {
+            totLabelY = curY + 13 <= padT + plotH - 6 ? curY + 13 : Math.max(padT + 10, curY - 7);
+          }
+          const insideBar = totLabelY > curY;
+          topBarsSvg += `<text x="${cx}" y="${Math.max(padT + 11, totLabelY)}" text-anchor="middle" font-size="10.5" font-weight="800" fill="${insideBar ? "#ffffff" : "#0f172a"}" ${insideBar ? 'style="paint-order:stroke; stroke:#0f172a; stroke-width:2.5px; stroke-linejoin:round;"' : ""}>${fmt(totalVal, isProt ? 1 : 0)}${isProt ? " g" : ""}</text>`;
+        });
+
+        // Línia vermella d'objectiu diari NETA I SENSE ATAPAÏMENT:
+        // Mostra l'etiqueta vermella només el 1r dia, quan canvia l'objectiu kcal/kg (o g/kg) i l'últim dia si hi ha espai.
+        if (evoChartState.showDayTarget && targetPts.length > 0) {
+          if (targetPts.length === 1) {
+            const pt = targetPts[0];
+            topTargetSvg += `<line x1="${pt.cx - barW * 0.72}" y1="${pt.ty}" x2="${pt.cx + barW * 0.72}" y2="${pt.ty}" stroke="#dc2626" stroke-width="2.5" stroke-dasharray="6,4"/>`;
+          } else {
+            topTargetSvg += `<polyline fill="none" stroke="#ffffff" stroke-width="4.5" points="${targetPts.map((pt) => `${pt.cx},${pt.ty}`).join(" ")}"/>`;
+            topTargetSvg += `<polyline fill="none" stroke="#dc2626" stroke-width="2.4" stroke-dasharray="6,4" points="${targetPts.map((pt) => `${pt.cx},${pt.ty}`).join(" ")}"/>`;
+          }
+          let lastLabeledIdx = -99;
+          targetPts.forEach((pt, idx) => {
+            const prevKey = idx > 0 ? targetPts[idx - 1].targetKey : null;
+            const changed = idx === 0 || pt.targetKey !== prevKey;
+            const isLastSpaced = idx === targetPts.length - 1 && idx - lastLabeledIdx >= 2;
+            const showPill = changed || isLastSpaced;
+
+            topTargetSvg += `<circle cx="${pt.cx}" cy="${pt.ty}" r="4.2" fill="#dc2626" stroke="#ffffff" stroke-width="1.5"><title>Dia ${pt.dayNum} · Objectiu: ${fmt(pt.tVal, isProt ? 1 : 0)} ${isProt ? "g" : "kcal"} (${pt.targetLbl}) · Real: ${fmt(pt.totalVal, isProt ? 1 : 0)} ${isProt ? "g" : "kcal"}</title></circle>`;
+            if (showPill) {
+              lastLabeledIdx = idx;
+              const pillW = Math.max(58, pt.targetLbl.length * 6.2 + 12);
+              const pillY = Math.max(12, pt.ty - 24);
+              topTargetSvg += `<rect x="${pt.cx - pillW / 2}" y="${pillY}" width="${pillW}" height="17" rx="5" fill="#fef2f2" stroke="#f87171" stroke-width="1"/>`;
+              topTargetSvg += `<text x="${pt.cx}" y="${pillY + 12}" text-anchor="middle" font-size="9.5" font-weight="800" fill="#b91c1c">${pt.targetLbl}</text>`;
+            }
+          });
+        }
+      }
+
+      // Etiquetes d'eix X del panell superior
+      let xAxisLabelsTop = "";
+      list.forEach(({ day: d }, i) => {
+        const cx = dayCenters[i];
         const locShort = d.location === "PRE_UCI" ? "Pre-UCI" : d.location;
         const dayLbl = d.location === "PRE_UCI" ? `Pre ${Math.abs(d.dayNumber)}` : `Dia ${d.dayNumber}`;
         const locColor = d.location === "UCI" ? "#dc2626" : d.location === "PRE_UCI" ? "#d97706" : "#0284c7";
-        barsSvg += `<text x="${cx}" y="${padT + plotH + 17}" text-anchor="middle" font-size="11" font-weight="800" fill="#0f172a">${dayLbl}</text>`;
-        barsSvg += `<text x="${cx}" y="${padT + plotH + 31}" text-anchor="middle" font-size="9.5" font-weight="700" fill="${locColor}">${locShort}</text>`;
-        barsSvg += `<text x="${cx}" y="${padT + plotH + 44}" text-anchor="middle" font-size="8.5" fill="#64748b">${(d.date || "").slice(5)}</text>`;
+        xAxisLabelsTop += `<text x="${cx}" y="${padT + plotH + 17}" text-anchor="middle" font-size="11" font-weight="800" fill="#0f172a">${dayLbl}</text>`;
+        xAxisLabelsTop += `<text x="${cx}" y="${padT + plotH + 31}" text-anchor="middle" font-size="9.5" font-weight="700" fill="${locColor}">${locShort}</text>`;
+        xAxisLabelsTop += `<text x="${cx}" y="${padT + plotH + 44}" text-anchor="middle" font-size="8.5" fill="#64748b">${(d.date || "").slice(5)}</text>`;
       });
 
-      // Línia vermella discontínua d'objectiu amb etiqueta de kcal/kg!
-      let targetLineSvg = "";
-      if (evoChartState.showDayTarget && targetPts.length > 0) {
-        if (targetPts.length === 1) {
-          const pt = targetPts[0];
-          targetLineSvg += `<line x1="${pt.cx - barW * 0.75}" y1="${pt.ty}" x2="${pt.cx + barW * 0.75}" y2="${pt.ty}" stroke="#dc2626" stroke-width="2.5" stroke-dasharray="5,4"/>`;
-        } else {
-          targetLineSvg += `<polyline fill="none" stroke="#dc2626" stroke-width="2.5" stroke-dasharray="5,4" points="${targetPts.map((pt) => `${pt.cx},${pt.ty}`).join(" ")}"/>`;
-        }
-        targetPts.forEach((pt) => {
-          targetLineSvg += `<circle cx="${pt.cx}" cy="${pt.ty}" r="3.8" fill="#dc2626" stroke="#fff" stroke-width="1.2"/>`;
-          const lblY = Math.max(padT + 12, pt.ty - 7);
-          targetLineSvg += `<rect x="${pt.cx - 34}" y="${lblY - 10}" width="68" height="13" rx="3" fill="#fef2f2" stroke="#fca5a5" stroke-width="0.8"/>`;
-          targetLineSvg += `<text x="${pt.cx}" y="${lblY}" text-anchor="middle" font-size="9" font-weight="800" fill="#b91c1c">${pt.targetLbl}</text>`;
-        });
-      }
-
-      // Variables clíniques i analítiques superposades (eix secundari escalat independentment per variable)
-      let overlaysSvg = "";
-      let activeOverlayIndex = 0;
-      overlayVarDefs.forEach((ov) => {
-        if (!evoChartState[ov.key]) return;
-        const vals = list.map(({ day: d, metrics: dm }, i) => ({
-          i,
-          cx: dayCenters[i],
-          v: ov.getVal(d, dm)
-        }));
-        const valid = vals.filter((x) => x.v !== null && x.v !== undefined && !isNaN(x.v));
-        if (!valid.length) return;
-
-        const minV = Math.min(...valid.map((x) => x.v));
-        const maxV = Math.max(...valid.map((x) => x.v));
-        const span = maxV - minV > 0 ? maxV - minV : Math.max(1, Math.abs(maxV) * 0.25);
-        const low = Math.max(0, minV - span * 0.25);
-        const high = maxV + span * 0.25;
-        const pts = valid.map((x) => {
-          const norm = (x.v - low) / Math.max(0.001, high - low);
-          const y = padT + plotH - 12 - norm * (plotH - 28);
-          return { cx: x.cx, y, v: x.v };
-        });
-
-        if (pts.length > 1) {
-          overlaysSvg += `<polyline fill="none" stroke="${ov.color}" stroke-width="2.4" points="${pts.map((pt) => `${pt.cx},${pt.y}`).join(" ")}"/>`;
-        }
-        pts.forEach((pt) => {
-          overlaysSvg += `<circle cx="${pt.cx}" cy="${pt.y}" r="4.2" fill="${ov.color}" stroke="#fff" stroke-width="1.4"/>`;
-          const offsetY = activeOverlayIndex % 2 === 0 ? -9 : 14;
-          overlaysSvg += `<text x="${pt.cx}" y="${pt.y + offsetY}" text-anchor="middle" font-size="9.5" font-weight="800" fill="${ov.color}">${fmt(pt.v, ov.dec ?? 0)} ${ov.unit}</text>`;
-        });
-
-        // Etiqueta resum a la columna dreta
-        const badgeY = padT + 16 + activeOverlayIndex * 22;
-        if (!activeRefKcals.length || badgeY < padT + plotH) {
-          overlaysSvg += `<rect x="${w - padR + 4}" y="${badgeY - 10}" width="102" height="17" rx="4" fill="${ov.color}" opacity="0.12"/>`;
-          overlaysSvg += `<text x="${w - padR + 9}" y="${badgeY + 2}" font-size="9.5" font-weight="800" fill="${ov.color}">${ov.label.replace(/^[^\s]+\s/, "").split(" (")[0]}</text>`;
-        }
-        activeOverlayIndex++;
-      });
-
-      chartEl.innerHTML = `
-        <svg viewBox="0 0 ${w} ${h}" style="width:100%; height:auto; background:#fff; border:1px solid var(--border); border-radius:10px; display:block;">
-          ${gridSvg}
+      const topSvgHtml = `
+        <svg viewBox="0 0 ${w} ${hTop}" style="width:100%; min-width:${Math.min(w, 720)}px; height:auto; background:#fff; border:1px solid var(--border); border-radius:10px; display:block;">
+          ${vGuidesTop}
+          ${topGridSvg}
           <line x1="${padL}" y1="${padT}" x2="${padL}" y2="${padT + plotH}" stroke="#94a3b8" stroke-width="1.2"/>
           <line x1="${padL}" y1="${padT + plotH}" x2="${w - padR}" y2="${padT + plotH}" stroke="#94a3b8" stroke-width="1.2"/>
-          <text x="14" y="${padT + plotH / 2}" transform="rotate(-90 14 ${padT + plotH / 2})" text-anchor="middle" font-size="10.5" font-weight="700" fill="#475569">Energia (kcal / 24h)</text>
-          ${refLinesSvg}
-          ${barsSvg}
-          ${targetLineSvg}
-          ${overlaysSvg}
+          <text x="15" y="${padT + plotH / 2}" transform="rotate(-90 15 ${padT + plotH / 2})" text-anchor="middle" font-size="10.5" font-weight="700" fill="#475569">${yAxisTitle}</text>
+          ${topRefLinesSvg}
+          ${topBarsSvg}
+          ${topTargetSvg}
+          ${xAxisLabelsTop}
         </svg>
       `;
+
+      // ======================== PANELL INFERIOR DEDICAT (PARÀMETRES SELECCIONATS · ZERO SOL·LAPAMENT) ========================
+      let lowerPanelHtml = "";
+      if (activeOverlays.length > 0) {
+        const hLow = Math.max(210, 170 + Math.min(4, activeOverlays.length) * 20);
+        const lowPadT = 30;
+        const lowPadB = 34;
+        const lowPlotH = hLow - lowPadT - lowPadB;
+
+        let lowGrid = "";
+        for (let s = 0; s <= 4; s++) {
+          const y = lowPadT + (lowPlotH / 4) * s;
+          lowGrid += `<line x1="${padL}" y1="${y}" x2="${w - padR}" y2="${y}" stroke="#f1f5f9" stroke-width="1"/>`;
+        }
+        dayCenters.forEach((cx) => {
+          lowGrid += `<line x1="${cx}" y1="${lowPadT}" x2="${cx}" y2="${lowPadT + lowPlotH}" stroke="#e2e8f0" stroke-width="1" stroke-dasharray="3,3"/>`;
+        });
+
+        let lowCurvesSvg = "";
+        let lowRightLegendSvg = "";
+        let lowEmptyNotes = [];
+
+        // Si només hi ha 1 variable activa, dibuixem el seu eix Y real a l'esquerra!
+        let singleAxisLabels = "";
+
+        activeOverlays.forEach((ov, ovIdx) => {
+          const vals = list.map(({ day: d, metrics: dm }, i) => ({
+            i,
+            cx: dayCenters[i],
+            dayNum: d.dayNumber,
+            v: ov.getVal(d, dm)
+          }));
+          const valid = vals.filter((x) => x.v !== null && x.v !== undefined && !isNaN(x.v));
+
+          const legY = lowPadT + 12 + ovIdx * 30;
+          if (!valid.length) {
+            lowEmptyNotes.push(ov.short);
+            lowRightLegendSvg += `<rect x="${w - padR + 6}" y="${legY - 10}" width="116" height="24" rx="5" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>`;
+            lowRightLegendSvg += `<text x="${w - padR + 12}" y="${legY + 1}" font-size="9.5" font-weight="800" fill="${ov.color}">${ov.short}</text>`;
+            lowRightLegendSvg += `<text x="${w - padR + 12}" y="${legY + 11}" font-size="8.2" fill="#94a3b8">Sense dades</text>`;
+            return;
+          }
+
+          const minV = Math.min(...valid.map((x) => x.v));
+          const maxV = Math.max(...valid.map((x) => x.v));
+          const span = maxV - minV > 0 ? maxV - minV : Math.max(1, Math.abs(maxV) * 0.25);
+          const lowBound = minV >= 0 ? Math.max(0, minV - span * 0.22) : minV - span * 0.22;
+          const highBound = maxV + span * 0.22;
+
+          if (activeOverlays.length === 1) {
+            for (let s = 0; s <= 4; s++) {
+              const tickVal = lowBound + ((highBound - lowBound) / 4) * (4 - s);
+              const y = lowPadT + (lowPlotH / 4) * s;
+              singleAxisLabels += `<text x="${padL - 8}" y="${y + 4}" text-anchor="end" font-size="10" font-weight="700" fill="${ov.color}">${fmt(tickVal, ov.dec ?? 0)}</text>`;
+            }
+          }
+
+          const pts = valid.map((x) => {
+            const norm = (x.v - lowBound) / Math.max(0.0001, highBound - lowBound);
+            const y = lowPadT + lowPlotH - 12 - norm * (lowPlotH - 24);
+            return { cx: x.cx, y, v: x.v, dayNum: x.dayNum };
+          });
+
+          if (pts.length > 1) {
+            // Halo blanc gruixut sota la línia perquè mai es confongui ni es perdi en creuar-se!
+            lowCurvesSvg += `<polyline fill="none" stroke="#ffffff" stroke-width="5.5" stroke-linejoin="round" stroke-linecap="round" points="${pts.map((pt) => `${pt.cx},${pt.y}`).join(" ")}"/>`;
+            lowCurvesSvg += `<polyline fill="none" stroke="${ov.color}" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round" points="${pts.map((pt) => `${pt.cx},${pt.y}`).join(" ")}"/>`;
+          }
+
+          pts.forEach((pt) => {
+            const valTxt = `${fmt(pt.v, ov.dec ?? 0)}${ov.unit ? " " + ov.unit : ""}`;
+            const pillW = Math.max(40, valTxt.length * 5.8 + 10);
+            // Alternar amunt/avall segons l'índex de la corba per evitar col·lisions entre 2+ variables
+            const placeBelow = ovIdx % 2 === 1 || pt.y < lowPadT + 24;
+            const pillY = placeBelow ? Math.min(lowPadT + lowPlotH - 16, pt.y + 8) : Math.max(lowPadT - 16, pt.y - 23);
+
+            lowCurvesSvg += `<circle cx="${pt.cx}" cy="${pt.y}" r="4.8" fill="${ov.color}" stroke="#ffffff" stroke-width="1.8"><title>Dia ${pt.dayNum} · ${ov.short}: ${valTxt}</title></circle>`;
+            lowCurvesSvg += `<rect x="${pt.cx - pillW / 2}" y="${pillY}" width="${pillW}" height="15" rx="4" fill="#ffffff" stroke="${ov.color}" stroke-width="1.1"/>`;
+            lowCurvesSvg += `<text x="${pt.cx}" y="${pillY + 10.5}" text-anchor="middle" font-size="9" font-weight="800" fill="${ov.color}">${valTxt}</text>`;
+          });
+
+          lowRightLegendSvg += `<rect x="${w - padR + 6}" y="${legY - 10}" width="116" height="25" rx="5" fill="${ov.color}" opacity="0.10" stroke="${ov.color}" stroke-width="0.8"/>`;
+          lowRightLegendSvg += `<circle cx="${w - padR + 15}" cy="${legY + 2}" r="4" fill="${ov.color}"/>`;
+          lowRightLegendSvg += `<text x="${w - padR + 23}" y="${legY + 1}" font-size="9.5" font-weight="800" fill="${ov.color}">${ov.short}</text>`;
+          lowRightLegendSvg += `<text x="${w - padR + 23}" y="${legY + 11.5}" font-size="8.2" font-weight="600" fill="#475569">${fmt(minV, ov.dec ?? 0)}–${fmt(maxV, ov.dec ?? 0)} ${ov.unit}</text>`;
+        });
+
+        let xAxisLabelsLow = "";
+        list.forEach(({ day: d }, i) => {
+          const cx = dayCenters[i];
+          const dayLbl = d.location === "PRE_UCI" ? `Pre ${Math.abs(d.dayNumber)}` : `Dia ${d.dayNumber}`;
+          xAxisLabelsLow += `<text x="${cx}" y="${lowPadT + lowPlotH + 17}" text-anchor="middle" font-size="10" font-weight="700" fill="#475569">${dayLbl}</text>`;
+        });
+
+        const lowTitle =
+          activeOverlays.length === 1
+            ? `${activeOverlays[0].label} (escala real)`
+            : `Evolució sincronitzada (${activeOverlays.length} paràmetres · escala pròpia per variable)`;
+
+        lowerPanelHtml = `
+          <div style="margin-top:10px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px; padding:0 2px;">
+              <span style="font-size:11.5px; font-weight:800; color:#1e293b;">📈 ${lowTitle}</span>
+              ${lowEmptyNotes.length ? `<span style="font-size:11px; color:#b45309; font-weight:600;">ℹ️ Sense valors registrats encara: ${lowEmptyNotes.join(", ")}</span>` : ""}
+            </div>
+            <svg viewBox="0 0 ${w} ${hLow}" style="width:100%; min-width:${Math.min(w, 720)}px; height:auto; background:#ffffff; border:1.5px solid #cbd5e1; border-radius:10px; display:block;">
+              ${lowGrid}
+              <line x1="${padL}" y1="${lowPadT}" x2="${padL}" y2="${lowPadT + lowPlotH}" stroke="#94a3b8" stroke-width="1.2"/>
+              <line x1="${padL}" y1="${lowPadT + lowPlotH}" x2="${w - padR}" y2="${lowPadT + lowPlotH}" stroke="#94a3b8" stroke-width="1.2"/>
+              ${singleAxisLabels}
+              ${activeOverlays.length > 1 ? `<text x="15" y="${lowPadT + lowPlotH / 2}" transform="rotate(-90 15 ${lowPadT + lowPlotH / 2})" text-anchor="middle" font-size="9.5" font-weight="700" fill="#64748b">Escala normalitzada</text>` : `<text x="14" y="${lowPadT + lowPlotH / 2}" transform="rotate(-90 14 ${lowPadT + lowPlotH / 2})" text-anchor="middle" font-size="9.5" font-weight="700" fill="${activeOverlays[0].color}">${activeOverlays[0].unit || activeOverlays[0].short}</text>`}
+              ${lowCurvesSvg}
+              ${lowRightLegendSvg}
+              ${xAxisLabelsLow}
+            </svg>
+          </div>
+        `;
+      }
+
+      chartEl.innerHTML = `${topSvgHtml}${lowerPanelHtml}`;
     }
 
-    // Llistat interactiu de selecció de variables (en lloc de la taula inferior!)
+    // Selector interactiu organitzat per blocs amb comptador de dies amb dades
     if (varsEl) {
-      const chipStyle = (active, color) =>
-        `display:inline-flex; align-items:center; gap:6px; padding:6px 11px; border-radius:999px; font-size:12px; font-weight:700; cursor:pointer; border:1.5px solid ${
-          active ? color : "#cbd5e1"
-        }; background:${active ? color + "18" : "#f8fafc"}; color:${active ? color : "#334155"}; transition:all 0.15s;`;
+      const chipStyle = (active, color, hasData = true) =>
+        `display:inline-flex; align-items:center; gap:5px; padding:5px 10px; border-radius:999px; font-size:11.5px; font-weight:700; cursor:pointer; border:1.5px solid ${
+          active ? color : hasData ? "#cbd5e1" : "#e2e8f0"
+        }; background:${active ? color + "1a" : hasData ? "#f8fafc" : "#ffffff"}; color:${active ? color : hasData ? "#1e293b" : "#94a3b8"}; transition:all 0.15s;`;
+
+      const countDaysWithData = (ov) =>
+        list.reduce((acc, { day: d, metrics: dm }) => {
+          const val = ov.getVal(d, dm);
+          return acc + (val !== null && val !== undefined && !isNaN(val) ? 1 : 0);
+        }, 0);
+
+      const renderGroupChips = (grp) =>
+        overlayVarDefs
+          .filter((ov) => ov.group === grp)
+          .map((ov) => {
+            const cnt = countDaysWithData(ov);
+            const act = Boolean(evoChartState[ov.key]);
+            return `
+              <button type="button" class="evo-var-toggle" data-evo-key="${ov.key}" style="${chipStyle(act, ov.color, cnt > 0)}">
+                <span style="width:8px; height:8px; border-radius:50%; background:${ov.color}; display:inline-block;"></span>
+                ${act ? "✓" : "+"} ${ov.label}
+                ${cnt > 0 ? `<span style="font-size:10px; opacity:0.8;">(${cnt}d)</span>` : ""}
+              </button>
+            `;
+          })
+          .join("");
+
+      const activeRefDefs = mode === "protein" ? proteinRefDefs : energyRefDefs;
+      const refSectionHtml =
+        mode === "adequacy"
+          ? ""
+          : `
+          <div style="margin-bottom:10px;">
+            <div style="font-size:11px; font-weight:800; color:var(--primary-dark); text-transform:uppercase; margin-bottom:6px;">
+              🎯 Línies d'Objectius (${mode === "protein" ? "g proteïna/kg" : "kcal/kg"})
+            </div>
+            <div style="display:flex; flex-wrap:wrap; gap:6px;">
+              <button type="button" class="evo-var-toggle" data-evo-key="showDayTarget" style="${chipStyle(evoChartState.showDayTarget, "#dc2626", true)}">
+                ${evoChartState.showDayTarget ? "✓" : "+"} Objectiu del dia (${mode === "protein" ? "g/kg" : "kcal/kg"})
+              </button>
+              ${activeRefDefs
+                .map(
+                  (r) => `
+                  <button type="button" class="evo-var-toggle" data-evo-key="${r.key}" style="${chipStyle(evoChartState[r.key], r.color, true)}">
+                    ${evoChartState[r.key] ? "✓" : "+"} Línia ${r.label}
+                  </button>
+                `
+                )
+                .join("")}
+            </div>
+          </div>
+        `;
 
       varsEl.innerHTML = `
+        ${refSectionHtml}
         <div style="margin-bottom:10px;">
-          <div style="font-size:11.5px; font-weight:800; color:var(--primary-dark); text-transform:uppercase; margin-bottom:6px;">
-            🎯 Línies d'Objectius Energètics (kcal/kg)
+          <div style="font-size:11px; font-weight:800; color:var(--primary-dark); text-transform:uppercase; margin-bottom:6px;">
+            🥗 Paràmetres Nutricionals i Adequació (Panell inferior)
           </div>
           <div style="display:flex; flex-wrap:wrap; gap:6px;">
-            <button type="button" class="evo-var-toggle" data-evo-key="showDayTarget" style="${chipStyle(evoChartState.showDayTarget, "#dc2626")}">
-              ${evoChartState.showDayTarget ? "✓" : "+"} Objectiu del dia (kcal/kg)
-            </button>
-            ${refTargetDefs
-              .map(
-                (r) => `
-                <button type="button" class="evo-var-toggle" data-evo-key="${r.key}" style="${chipStyle(evoChartState[r.key], r.color)}">
-                  ${evoChartState[r.key] ? "✓" : "+"} Línia ${r.label}
-                </button>
-              `
-              )
-              .join("")}
+            ${renderGroupChips("nutr")}
+          </div>
+        </div>
+        <div style="margin-bottom:10px;">
+          <div style="font-size:11px; font-weight:800; color:var(--primary-dark); text-transform:uppercase; margin-bottom:6px;">
+            🩺 Evolució Clínica i Control Glicèmic (Panell inferior)
+          </div>
+          <div style="display:flex; flex-wrap:wrap; gap:6px;">
+            ${renderGroupChips("clin")}
           </div>
         </div>
         <div>
-          <div style="font-size:11.5px; font-weight:800; color:var(--primary-dark); text-transform:uppercase; margin-bottom:6px;">
-            📊 Variables Clíniques i Analítiques Superposables
+          <div style="font-size:11px; font-weight:800; color:var(--primary-dark); text-transform:uppercase; margin-bottom:6px;">
+            🧪 Analítica Diària / Setmanal (Panell inferior · sense sol·lapament amb barres)
           </div>
           <div style="display:flex; flex-wrap:wrap; gap:6px;">
-            ${overlayVarDefs
-              .map(
-                (ov) => `
-                <button type="button" class="evo-var-toggle" data-evo-key="${ov.key}" style="${chipStyle(evoChartState[ov.key], ov.color)}">
-                  ${evoChartState[ov.key] ? "✓" : "+"} ${ov.label}
-                </button>
-              `
-              )
-              .join("")}
+            ${renderGroupChips("lab")}
           </div>
         </div>
       `;
@@ -4647,7 +4951,7 @@ Respon ÚNICAMENT amb un objecte JSON vàlid amb aquest format exacte:
       if (!(p.heightCm >= 100) || !(p.admissionWeightKg >= 25) || !(p.habitualWeightKg >= 25)) {
         if (msgEl) {
           msgEl.style.display = "block";
-          msgEl.textContent = "⚠️ Completa la talla (cm), el pes actual a l'ingrés (kg) i el pes habitual (kg).";
+          msgEl.textContent = "⚠️ Completa la talla (cm), el pes a l'ingrés (kg) i el pes habitual (kg).";
         }
         return;
       }
