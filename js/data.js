@@ -440,6 +440,33 @@ window.HUMT_DATA = {
       tags: ["renal", "hipercalòric", "hipoproteic", "amb fibra"]
     },
     {
+      id: "nepro_hp_220",
+      type: "suplement",
+      category: "SUPLEMENT HIPERCALÒRIC I HIPERPROTEIC PER INSUFICIÈNCIA RENAL EN DIÀLISI",
+      name: "Nepro HP® 220ml",
+      unitLabel: "flascó (220 ml)",
+      unitVolumeMl: 220,
+      perUnit: {
+        kcal: 396,
+        protein: 17.82,
+        nitrogen: 2.85,
+        carbs: 32.43,
+        lipids: 21.49,
+        fiber: 2.77
+      },
+      per100: {
+        kcal: 180,
+        protein: 8.1,
+        nitrogen: 1.3,
+        carbs: 14.74,
+        lipids: 9.77,
+        fiber: 1.26
+      },
+      osmolarity: 538,
+      indication: "Suplement oral hipercalòric i hiperproteic (396 kcal · 17,82 g Prot · 32,43 g HC · 21,49 g lípids · 2,77 g fibra · Na 154 mg [6,7 mEq] · K 233 mg [6,0 mEq] · P 158 mg / flascó 220 ml, sense lactosa ni gluten) per a pacients amb insuficiència renal en diàlisi.",
+      tags: ["renal", "diàlisi", "hipercalòric", "hiperproteic", "amb fibra"]
+    },
+    {
       id: "protifar_scoop",
       type: "modul",
       category: "MÒDUL DE PROTEÏNES EN POLS (proteïna llet de vaca)",
