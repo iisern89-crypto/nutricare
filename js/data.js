@@ -1,7 +1,7 @@
 // Base de dades clínica oficial HUMT (extreta de Càlcul nutrició_.xlsx, Guia Nutricions Enterals HUMT i Manual de Dietes Hospitalàries HUMT)
 
 window.HUMT_DATA = {
-  // 1. Fórmules Enterals (Les 8 fórmules de l'Excel Càlcul nutrició_.xlsx - sense Fresubin HP Energy, Glucerna 1.2 ni Nepro LP)
+  // 1. Fórmules Enterals (Les 9 fórmules enterals HUMT, incloent Nepro LP® segons Guia Nutricions Enterals HUMT)
   enteralFormulas: [
     {
       id: "osmolite",
@@ -194,6 +194,30 @@ window.HUMT_DATA = {
       route: "Oral / Sonda",
       indication: "Pacients amb problemes greus de malabsorció o malaltia inflamatòria intestinal.",
       tags: ["elemental", "malabsorció", "digestiu"]
+    },
+    {
+      id: "nepro_lp",
+      category: "DIETA HIPERCALÒRICA I HIPOPROTEICA PER INSUFICIÈNCIA RENAL",
+      name: "Nepro LP® 220ml",
+      presentation: "Flascó 220 ml (Sabor Vainilla)",
+      volumeBottle: 220,
+      kcalPerMl: 1.8,
+      per100ml: {
+        kcal: 180,
+        protein: 4.52,
+        nitrogen: 0.73,
+        carbs: 18.53,
+        sugars: 0,
+        lipids: 9.7,
+        fiber: 1.26,
+        na_mEq: 3.48,
+        k_mEq: 2.91
+      },
+      fiberLabel: "SÍ (1,26 g/100ml · sense lactosa ni gluten)",
+      osmolarity: 538,
+      route: "Oral i sonda",
+      indication: "Pacients amb insuficiència renal no sotmesos a diàlisi (396 kcal · 9,94 g proteïnes · 40,76 g HC · 21,34 g greixos · 2,77 g fibra · Na 7,65 mEq · K 6,4 mEq per flascó de 220 ml).",
+      tags: ["renal", "hipercalòrica", "hipoproteica", "amb fibra", "sense lactosa", "sense gluten"]
     }
   ],
 
