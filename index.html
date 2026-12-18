@@ -7,15 +7,16 @@
   <meta name="apple-mobile-web-app-title" content="Phoenix-ICU">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <link rel="icon" href="favicon.ico?v=phx3" sizes="any">
-  <link rel="shortcut icon" href="favicon.ico?v=phx3">
-  <link rel="icon" type="image/png" sizes="32x32" href="favicon.png?v=phx3">
-  <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=phx3">
-  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=phx3">
-  <link rel="apple-touch-icon" href="apple-touch-icon.png?v=phx3">
-  <link rel="manifest" href="manifest.json?v=phx3">
+  <link rel="icon" href="favicon.ico?v=phx4" sizes="any">
+  <link rel="shortcut icon" href="favicon.ico?v=phx4">
+  <link rel="icon" type="image/png" sizes="32x32" href="favicon.png?v=phx4">
+  <link rel="icon" type="image/png" sizes="192x192" href="phoenix-icon-192.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="phoenix-touch-180.png">
+  <link rel="apple-touch-icon-precomposed" sizes="180x180" href="phoenix-touch-180.png">
+  <link rel="apple-touch-icon" href="phoenix-touch-180.png">
+  <link rel="manifest" href="manifest.json?v=phx4">
   <title>Phoenix-ICU · UCI → Planta</title>
-  <link rel="stylesheet" href="css/styles.css?v=20">
+  <link rel="stylesheet" href="css/styles.css?v=21">
 </head>
 <body>
 
@@ -24,19 +25,23 @@
     <div class="header-inner">
       <div class="brand">
         <button type="button" class="hamburger-btn no-print" id="btn-open-drawer" title="Menú">☰</button>
-        <div class="brand-logo"><img src="icon-192.png?v=phx3" alt="Phoenix-ICU" style="width:100%;height:100%;border-radius:8px;display:block;"></div>
+        <div class="brand-logo"><img src="phoenix-icon-192.png" alt="Phoenix-ICU" style="width:100%;height:100%;border-radius:8px;display:block;"></div>
         <div class="brand-title">
           <h1>
             Phoenix-ICU
             <span class="brand-tag">UCI → Planta</span>
             <span id="offline-status-pill" class="brand-tag" style="display:none; background:#f59e0b; color:#fff;">📴 Offline</span>
           </h1>
-          <div class="brand-subtitle">Suport Nutricional i Validació Clínica · <strong>v20</strong></div>
+          <div class="brand-subtitle">Suport Nutricional i Validació Clínica · <strong>v21</strong></div>
         </div>
       </div>
       <div class="header-actions no-print">
         <span id="header-user-role-pill" class="header-role-pill"></span>
         <div class="header-actions desktop-header-actions">
+          <button type="button" class="btn btn-sm btn-outline header-btn" id="btn-open-lab-checklist" style="background:rgba(245,158,11,0.24); border-color:#fcd34d; position:relative;" title="Checklist setmanal d'analítica nutricional i orina 24h">
+            📋 <span class="btn-text">Analítiques</span>
+            <span id="lab-checklist-badge" style="display:none; margin-left:3px; padding:1px 6px; border-radius:999px; background:#dc2626; color:#fff; font-size:10.5px; font-weight:800;">0</span>
+          </button>
           <button type="button" class="btn btn-sm btn-outline header-btn" id="btn-open-sync-modal" style="background:rgba(14,165,233,0.28); border-color:#7dd3fc;">
             ☁️ <span class="btn-text">Sync</span>
           </button>
@@ -1015,34 +1020,134 @@
 
         <div id="oral-config-panel" style="display:none; margin-top:14px;">
           <div style="border:2px solid var(--primary); border-radius:12px; padding:16px; background:#fff;">
-            <div class="form-grid" style="align-items:end;">
-              <div class="form-group" style="grid-column: 1 / -1;">
-                <label>Dieta Hospitalària</label>
-                <select id="inp-oral-diet" class="form-control" style="font-weight:700;"></select>
+            <!-- SUB-PESTANYES DE VIA ORAL: DIETA HOSPITALÀRIA VS ALIMENTS CONCRETS PER ÀPAT -->
+            <div class="admission-subtabs-bar" style="margin-bottom:12px;">
+              <button type="button" class="adm-subtab active" id="subtab-oral-diet">🍽️ Dieta Hospitalària (Safata / Foto-IA)</button>
+              <button type="button" class="adm-subtab" id="subtab-oral-foods">🥣 Aliments Concrets per Àpat (+ Manual)</button>
+            </div>
+
+            <!-- PANEL A: DIETA HOSPITALÀRIA + COMSTOCK / FOTO-IA -->
+            <div id="oral-panel-diet">
+              <div class="form-grid" style="align-items:end;">
+                <div class="form-group" style="grid-column: 1 / -1;">
+                  <label>Dieta Hospitalària</label>
+                  <select id="inp-oral-diet" class="form-control" style="font-weight:700;"></select>
+                </div>
+              </div>
+
+              <div id="oral-diet-detail-banner" style="margin-top:10px; padding:10px; background:var(--primary-soft); border:1px solid #99f6e4; border-radius:8px; font-size:12.5px;"></div>
+
+              <div style="margin-top:12px;">
+                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
+                  <button type="button" class="btn btn-sm btn-outline" id="btn-toggle-comstock-meals">
+                    📷 Àpats i Agent IA per Fotos (Abans / Després) ▾
+                  </button>
+                  <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                    <span class="badge badge-info" id="badge-photo-agent-mode">🤖 Agent Visual Actiu</span>
+                    <a href="foto-agent.html" class="btn btn-sm btn-outline" style="text-decoration:none; font-weight:700;">
+                      🧠 App Entrenador Foto-IA ↗
+                    </a>
+                    <button type="button" class="btn btn-sm btn-outline" id="btn-config-gemini-key" title="Configurar Clau API Gemini opcional per visió IA al núvol">
+                      ⚙️ IA Cloud
+                    </button>
+                  </div>
+                </div>
+                <div id="comstock-meals-wrapper" style="display:block; margin-top:8px;">
+                  <div id="photo-agent-global-summary" style="margin-bottom:10px;"></div>
+                  <div class="comstock-grid-2" id="comstock-meals-container"></div>
+                </div>
               </div>
             </div>
 
-            <div id="oral-diet-detail-banner" style="margin-top:10px; padding:10px; background:var(--primary-soft); border:1px solid #99f6e4; border-radius:8px; font-size:12.5px;"></div>
-
-            <div style="margin-top:12px;">
-              <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
-                <button type="button" class="btn btn-sm btn-outline" id="btn-toggle-comstock-meals">
-                  📷 Àpats i Agent IA per Fotos (Abans / Després) ▾
-                </button>
+            <!-- PANEL B: ALIMENTS CONCRETS PER ÀPAT (LLISTA + ENTRADA MANUAL) -->
+            <div id="oral-panel-foods" style="display:none;">
+              <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; padding:10px 12px; background:#f0fdfa; border:1px solid #99f6e4; border-radius:10px; margin-bottom:12px;">
+                <div style="font-size:12.5px; color:#115e59;">
+                  <strong>🥣 Registre orientatiu per aliments concrets</strong> (iogurt, truita, suc, brou/caldo, pa...)
+                </div>
                 <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
-                  <span class="badge badge-info" id="badge-photo-agent-mode">🤖 Agent Visual Actiu</span>
-                  <a href="foto-agent.html" class="btn btn-sm btn-outline" style="text-decoration:none; font-weight:700;">
-                    🧠 App Entrenador Foto-IA ↗
-                  </a>
-                  <button type="button" class="btn btn-sm btn-outline" id="btn-config-gemini-key" title="Configurar Clau API Gemini opcional per visió IA al núvol">
-                    ⚙️ IA Cloud
-                  </button>
+                  <label style="font-size:11.5px; font-weight:700; color:#0f766e;">Mode càlcul:</label>
+                  <select id="sel-oral-foods-mode" class="form-control form-control-sm" style="width:auto; font-weight:700;">
+                    <option value="foods_only">Només aliments concrets (substitueix safata)</option>
+                    <option value="add_to_tray">Sumar als aports de la safata hospitalària</option>
+                  </select>
                 </div>
               </div>
-              <div id="comstock-meals-wrapper" style="display:block; margin-top:8px;">
-                <div id="photo-agent-global-summary" style="margin-bottom:10px;"></div>
-                <div class="comstock-grid-2" id="comstock-meals-container"></div>
+
+              <!-- Sub-pestanyes: Llista d'aliments vs Escriure manualment -->
+              <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px;">
+                <button type="button" class="btn btn-sm btn-primary" id="btn-food-mode-catalog">📋 Triar de la llista d'aliments</button>
+                <button type="button" class="btn btn-sm btn-outline" id="btn-food-mode-manual">✍️ Escriure aliment manualment</button>
               </div>
+
+              <!-- Formulari 1: Seleccionar de la llista d'aliments -->
+              <div id="food-add-catalog-box" style="border:1px solid var(--border); border-radius:10px; padding:12px; background:var(--surface-alt); margin-bottom:12px;">
+                <div class="form-grid" style="grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); align-items:end;">
+                  <div class="form-group" style="margin:0;">
+                    <label>Àpat</label>
+                    <select id="sel-food-meal" class="form-control form-control-sm">
+                      <option value="breakfast">☕ Esmorzar</option>
+                      <option value="lunch">🍽️ Dinar</option>
+                      <option value="snack">🍎 Berenar</option>
+                      <option value="dinner">🌙 Sopar</option>
+                    </select>
+                  </div>
+                  <div class="form-group" style="margin:0; grid-column: span 2;">
+                    <label>Aliment (racionat hospitalari)</label>
+                    <select id="sel-food-item" class="form-control form-control-sm" style="font-weight:700;"></select>
+                  </div>
+                  <div class="form-group" style="margin:0;">
+                    <label>Racions / Unitats</label>
+                    <input type="number" id="inp-food-qty" class="form-control form-control-sm" min="0.25" max="10" step="0.25" value="1">
+                  </div>
+                </div>
+                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-top:10px;">
+                  <div id="food-item-preview" style="font-size:12px; font-weight:700; color:var(--primary-dark);"></div>
+                  <button type="button" class="btn btn-sm btn-primary" id="btn-add-catalog-food">+ Afegir a l'àpat</button>
+                </div>
+              </div>
+
+              <!-- Formulari 2: Escriure aliment manualment -->
+              <div id="food-add-manual-box" style="display:none; border:1px solid #fcd34d; border-radius:10px; padding:12px; background:#fffbeb; margin-bottom:12px;">
+                <div style="font-size:12px; font-weight:800; color:#92400e; margin-bottom:8px;">✍️ Introduir aliment manualment (si no consta a la llista):</div>
+                <div class="form-grid" style="grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); align-items:end;">
+                  <div class="form-group" style="margin:0;">
+                    <label>Àpat</label>
+                    <select id="sel-manual-food-meal" class="form-control form-control-sm">
+                      <option value="breakfast">☕ Esmorzar</option>
+                      <option value="lunch">🍽️ Dinar</option>
+                      <option value="snack">🍎 Berenar</option>
+                      <option value="dinner">🌙 Sopar</option>
+                    </select>
+                  </div>
+                  <div class="form-group" style="margin:0; grid-column: span 2;">
+                    <label>Nom de l'aliment / ració</label>
+                    <input type="text" id="inp-manual-food-name" class="form-control form-control-sm" placeholder="Ex: Croquetes casolanes (2 u.) / Batut...">
+                  </div>
+                  <div class="form-group" style="margin:0;">
+                    <label>Kcal orientatives</label>
+                    <input type="number" id="inp-manual-food-kcal" class="form-control form-control-sm" min="0" max="2000" step="1" placeholder="150">
+                  </div>
+                  <div class="form-group" style="margin:0;">
+                    <label>Proteïnes (g)</label>
+                    <input type="number" id="inp-manual-food-prot" class="form-control form-control-sm" min="0" max="150" step="0.5" placeholder="8">
+                  </div>
+                  <div class="form-group" style="margin:0;">
+                    <label>Lípids (g)</label>
+                    <input type="number" id="inp-manual-food-lip" class="form-control form-control-sm" min="0" max="150" step="0.5" placeholder="6">
+                  </div>
+                  <div class="form-group" style="margin:0;">
+                    <label>Hidrats (g, opc.)</label>
+                    <input type="number" id="inp-manual-food-carbs" class="form-control form-control-sm" min="0" max="250" step="0.5" placeholder="15">
+                  </div>
+                </div>
+                <div style="display:flex; justify-content:flex-end; margin-top:10px;">
+                  <button type="button" class="btn btn-sm btn-primary" id="btn-add-manual-food">+ Afegir aliment manual</button>
+                </div>
+              </div>
+
+              <!-- Resum d'aliments afegits per àpat -->
+              <div id="oral-custom-foods-list"></div>
             </div>
 
             <div style="margin-top:14px; padding-top:12px; border-top:1px solid var(--border);">
@@ -1692,15 +1797,19 @@
 
   <!-- MODAL 1: GRÀFICA EVOLUTIVA INTERACTIVA -->
   <div class="modal-backdrop" id="modal-evolution">
-    <div class="modal-window" style="max-width:1080px;">
+    <div class="modal-window" id="evo-modal-window" style="width:96vw; max-width:1440px; max-height:94vh;">
       <div class="modal-header">
         <div>
-          <h3 style="font-size:15.5px;">📈 Gràfica Evolutiva Nutricional, Adequació i Metabòlica</h3>
-          <div style="font-size:11px; color:#99f6e4; margin-top:2px;">Energia, Proteïnes, % Adequació i panell sincronitzat separat per a paràmetres clínics i analítics</div>
+          <h3 style="font-size:16px;">📈 Gràfica Evolutiva Clínica, Transicions Metabòliques i Tendències</h3>
+          <div style="font-size:11.5px; color:#99f6e4; margin-top:2px;">Anàlisi longitudinal d'Energia, Proteïnes, % Adequació, transició UCI → Planta i paràmetres metabòlics</div>
         </div>
-        <button type="button" class="btn btn-sm modal-close-btn" id="btn-close-evolution-modal" data-close-modal="modal-evolution">✕ Tancar</button>
+        <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+          <button type="button" class="btn btn-sm modal-close-btn" id="btn-evo-fullscreen" title="Ampliar a pantalla completa">⛶ Pantalla completa</button>
+          <button type="button" class="btn btn-sm modal-close-btn" id="btn-close-evolution-modal" data-close-modal="modal-evolution">✕ Tancar</button>
+        </div>
       </div>
-      <div class="modal-body" style="background:#f8fafc;">
+      <div class="modal-body" style="background:#f8fafc; padding:14px;">
+        <div id="evolution-clinical-insights" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(230px, 1fr)); gap:8px; margin-bottom:10px;"></div>
         <div id="evolution-mode-bar" style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; margin-bottom:10px;"></div>
         <div id="evolution-legend-bar" style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:10px;"></div>
         <div id="evolution-svg-chart" style="margin-bottom:14px; overflow-x:auto; -webkit-overflow-scrolling:touch;"></div>
@@ -1708,6 +1817,23 @@
       </div>
       <div class="modal-footer">
         <button type="button" class="btn btn-primary" data-close-modal="modal-evolution" style="width:100%; justify-content:center;">✕ Tancar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL CHECKLIST SETMANAL D'ANALÍTICA NUTRICIONAL I ORINA DE 24H -->
+  <div class="modal-backdrop" id="modal-lab-checklist">
+    <div class="modal-window" style="max-width:980px; max-height:92vh;">
+      <div class="modal-header">
+        <div>
+          <h3 style="font-size:15.5px;">📋 Checklist Setmanal · Analítica Nutricional i Orina de 24h</h3>
+          <div style="font-size:11px; color:#99f6e4; margin-top:2px;">Detecta pacients sense control analític nutricional o urea orina 24h (>7 dies) i permet entrar valors en retrospectiu</div>
+        </div>
+        <button type="button" class="btn btn-sm modal-close-btn" data-close-modal="modal-lab-checklist">✕ Tancar</button>
+      </div>
+      <div class="modal-body" id="lab-checklist-body" style="background:#f8fafc;"></div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-primary" data-close-modal="modal-lab-checklist" style="width:100%; justify-content:center;">✕ Tancar</button>
       </div>
     </div>
   </div>
@@ -1816,6 +1942,7 @@
       </div>
       <div class="drawer-body">
         <div class="drawer-section-title">Eines ràpides</div>
+        <button type="button" class="drawer-nav-item" id="drawer-btn-lab-checklist"><span>📋 Checklist Analítiques i Orina 24h</span><span id="drawer-lab-checklist-badge">→</span></button>
         <button type="button" class="drawer-nav-item" id="drawer-btn-sync"><span>☁️ Sincronització Multi-Dispositiu</span><span>→</span></button>
         <button type="button" class="drawer-nav-item admin-only" id="drawer-btn-users"><span>🔐 Gestió d'Usuaris i Permisos</span><span>→</span></button>
         <button type="button" class="drawer-nav-item admin-only" id="drawer-btn-study"><span>🧪 Estudi Pilot i Excel (.xlsx)</span><span>→</span></button>
@@ -1828,7 +1955,7 @@
         <div id="drawer-steps-list" style="display:flex; flex-direction:column; gap:5px;"></div>
       </div>
       <div class="drawer-footer" style="display:flex; flex-direction:column; gap:6px;">
-        <button type="button" class="btn btn-sm btn-outline" id="drawer-btn-force-update" style="width:100%; justify-content:center;">🔄 Actualitzar App (v20)</button>
+        <button type="button" class="btn btn-sm btn-outline" id="drawer-btn-force-update" style="width:100%; justify-content:center;">🔄 Actualitzar App (v21)</button>
         <button type="button" class="btn btn-sm btn-danger-outline" id="drawer-btn-logout" style="width:100%; justify-content:center;">🚪 Canviar de perfil / Tancar sessió</button>
       </div>
     </aside>
@@ -1838,7 +1965,7 @@
   <div class="auth-gate-overlay no-print" id="auth-gate-overlay">
     <div class="auth-card">
       <div style="display:flex; align-items:center; gap:12px; margin-bottom:14px;">
-        <img src="icon-192.png?v=phx3" alt="Phoenix-ICU" style="width:44px; height:44px; border-radius:10px;">
+        <img src="phoenix-icon-192.png" alt="Phoenix-ICU" style="width:44px; height:44px; border-radius:10px;">
         <div>
           <h2 style="font-size:18px; font-weight:900; color:#134e4a; margin:0;">Phoenix-ICU</h2>
           <div style="font-size:12px; color:#64748b;">Accés autoritzat per perfil professional</div>
@@ -1978,11 +2105,11 @@
     </div>
   </div>
 
-  <script src="js/data.js?v=20"></script>
-  <script src="js/app.js?v=20"></script>
-  <script src="js/phoenix-study.js?v=20"></script>
-  <script src="js/phoenix-auth.js?v=20"></script>
-  <script src="js/phoenix-sync.js?v=20"></script>
+  <script src="js/data.js?v=21"></script>
+  <script src="js/app.js?v=21"></script>
+  <script src="js/phoenix-study.js?v=21"></script>
+  <script src="js/phoenix-auth.js?v=21"></script>
+  <script src="js/phoenix-sync.js?v=21"></script>
   <script>
     if ("serviceWorker" in navigator) {
       let swReloading = false;
@@ -1993,7 +2120,7 @@
       });
       window.addEventListener("load", () => {
         navigator.serviceWorker
-          .register("./sw.js?v=20", { updateViaCache: "none" })
+          .register("./sw.js?v=21", { updateViaCache: "none" })
           .then((reg) => {
             try { reg.update(); } catch (e) {}
           })
