@@ -1798,6 +1798,11 @@
         renderAll();
       });
     }
+
+    const cciCfsEl = document.getElementById("charlson-cfs-scales-container");
+    if (cciCfsEl) {
+      renderCharlsonCfsWidget(cciCfsEl, patient);
+    }
   }
 
   // =========================================================================
@@ -3312,6 +3317,10 @@ Respon ÚNICAMENT amb un objecte JSON vàlid amb aquest format exacte:
       `Cribratge Ingrés: NRS-2002: ${m.nrs2002.total}/7 (${m.nrs2002.isHighRisk ? "RISC ALT" : "Risc Baix"}) | NUTRIC Score: ${m.nutricScore.total}/9 (${m.nutricScore.isHighRisk ? "RISC ALT" : "Risc Baix"})${
         m.glim.glimEnabled ? ` | GLIM: ${m.glim.diagnosisLabel}` : ""
       }`
+    );
+    const cciCfs = computeCharlsonAndCfs(patient);
+    lines.push(
+      `Comorbiditat i Fragilitat Basal: Índex Charlson ${cciCfs.cciTotal} pts (edat +${cciCfs.cciAgePts}, comorb. +${cciCfs.cciComorbPts}; surv. 10a ~${cciCfs.surv10yPct}%) | Fragilitat Clínica CFS: ${cciCfs.cfsScore}/9 (${cciCfs.cfsLabel})`
     );
     if (m.ewgsop2.ewgsopEnabled) {
       const ewDetails = [`SARC-F ${m.ewgsop2.sarcfTotal}/10`];
@@ -6379,11 +6388,323 @@ Respon ÚNICAMENT amb un objecte JSON vàlid amb aquest format exacte:
     });
   }
 
+  // =========================================================================
+  // CALCULADORES AUTOMÀTIQUES: ÍNDEX DE CHARLSON (CCI) I FRAGILITAT (CFS 1-9)
+  // =========================================================================
+  const CHARLSON_ITEMS = [
+    { key: "mi", pts: 1, label: "Infart de miocardi" },
+    { key: "chf", pts: 1, label: "Insuficiència cardíaca congestiva" },
+    { key: "pvd", pts: 1, label: "Malaltia vascular perifèrica" },
+    { key: "cvd", pts: 1, label: "Malaltia cerebrovascular (ICTUS / AIT)" },
+    { key: "dem", pts: 1, label: "Demència" },
+    { key: "copd", pts: 1, label: "MPOC / Malaltia pulmonar crònica" },
+    { key: "ctd", pts: 1, label: "Malaltia del teixit connectiu" },
+    { key: "pud", pts: 1, label: "Úlcera pèptica" },
+    { key: "liver_mild", pts: 1, label: "Hepatopatia lleu (sense HT portal)", excludes: "liver_mod" },
+    { key: "dm_uncomp", pts: 1, label: "Diabetis sense lesió d'òrgan diana", excludes: "dm_comp" },
+    { key: "hemi", pts: 2, label: "Hemiplegia" },
+    { key: "ckd", pts: 2, label: "MRC moderada-greu (estadis 3-5 / diàlisi)" },
+    { key: "dm_comp", pts: 2, label: "Diabetis amb lesió d'òrgan diana", overrides: "dm_uncomp" },
+    { key: "tumor", pts: 2, label: "Tumor sòlid localitzat (sense metàstasi)", excludes: "meta" },
+    { key: "leuk", pts: 2, label: "Leucèmia" },
+    { key: "lymph", pts: 2, label: "Limfoma" },
+    { key: "liver_mod", pts: 3, label: "Hepatopatia moderada-greu / Cirrosi amb HT portal", overrides: "liver_mild" },
+    { key: "meta", pts: 6, label: "Tumor sòlid metastàtic", overrides: "tumor" },
+    { key: "aids", pts: 6, label: "SIDA" }
+  ];
+
+  const CFS_META = {
+    1: { label: "Molt en forma", risk: "No fràgil", badge: "badge-success", desc: "Robusta, activa, amb energia i exercici físic regular." },
+    2: { label: "En forma", risk: "No fràgil", badge: "badge-success", desc: "Sense malaltia activa; activa ocasionalment o estacionalment." },
+    3: { label: "Bé", risk: "No fràgil", badge: "badge-success", desc: "Malalties ben controlades; no fa exercici regular més enllà de caminar." },
+    4: { label: "Vulnerable", risk: "Vulnerable", badge: "badge-warning", desc: "Independent, però símptomes que limiten l'activitat ('alentit' o fatigat)." },
+    5: { label: "Lleument fràgil", risk: "Fràgil", badge: "badge-danger", desc: "Necessita ajuda en AIVD (finances, transport, medicació, feines pesades)." },
+    6: { label: "Moderadament fràgil", risk: "Fràgil", badge: "badge-danger", desc: "Necessita ajuda en activitats exteriors, llar i parcialment bany/vestit." },
+    7: { label: "Greument fràgil", risk: "Fragilitat greu", badge: "badge-danger", desc: "Completament dependent per cures personals (ABVD), però estable." },
+    8: { label: "Molt greument fràgil", risk: "Fragilitat molt greu", badge: "badge-danger", desc: "Totalment dependent / encamat; no es recupera ni d'una malaltia lleu." },
+    9: { label: "Malalt terminal", risk: "Terminal", badge: "badge-danger", desc: "Esperança de vida estimada < 6 mesos." }
+  };
+
+  function seedCharlsonFromAntecedents(patient) {
+    const ants = Array.isArray(patient.antecedents) ? patient.antecedents : [];
+    const studyComorbs = Array.isArray(patient.study?.comorbiditats_detall) ? patient.study.comorbiditats_detall.map(String) : [];
+    const cur = patient.charlsonItems && typeof patient.charlsonItems === "object" ? { ...patient.charlsonItems } : {};
+
+    const hasAnt = (k, studyCode) => ants.includes(k) || (studyCode && studyComorbs.includes(studyCode));
+    if (hasAnt("hf", "5")) cur.chf = true;
+    if (hasAnt("copd", "4")) cur.copd = true;
+    if (hasAnt("ckd", "6")) cur.ckd = true;
+    if (hasAnt("liver", "7") && !cur.liver_mod) cur.liver_mild = true;
+    if ((hasAnt("diabetes", "1") || patient.diabetes) && !cur.dm_comp) cur.dm_uncomp = true;
+    if (hasAnt("cancer", "8") && !cur.meta) cur.tumor = true;
+    return cur;
+  }
+
+  function computeCharlsonAndCfs(patient) {
+    if (!patient) {
+      return { cciAgePts: 0, cciComorbPts: 0, cciTotal: 0, surv10yPct: 98, cfsScore: 3, cfsLabel: "Bé", cfsRisk: "No fràgil", cfsBadge: "badge-success", cfsDesc: "", cciItems: {}, cfsTree: {} };
+    }
+    if (!patient.study || typeof patient.study !== "object") patient.study = {};
+
+    // 1. CHARLSON (CCI ajustat per edat)
+    const age = Number(patient.age) || 0;
+    let cciAgePts = 0;
+    if (age >= 80) cciAgePts = 4;
+    else if (age >= 70) cciAgePts = 3;
+    else if (age >= 60) cciAgePts = 2;
+    else if (age >= 50) cciAgePts = 1;
+
+    if (!patient.charlsonItems || typeof patient.charlsonItems !== "object") {
+      patient.charlsonItems = seedCharlsonFromAntecedents(patient);
+    } else if (!patient._manualCharlson) {
+      // Sincronitzar nous antecedents afegits al Pas 1 sense esborrar els que l'usuari ja hagi marcat
+      const seeded = seedCharlsonFromAntecedents(patient);
+      Object.keys(seeded).forEach((k) => {
+        if (seeded[k] && patient.charlsonItems[k] === undefined) {
+          patient.charlsonItems[k] = true;
+        }
+      });
+    }
+
+    const items = patient.charlsonItems;
+    // Evitar doble recompte en parelles mútuament excloents
+    if (items.dm_comp) items.dm_uncomp = false;
+    if (items.liver_mod) items.liver_mild = false;
+    if (items.meta) items.tumor = false;
+
+    let cciComorbPts = 0;
+    CHARLSON_ITEMS.forEach((it) => {
+      if (items[it.key]) cciComorbPts += it.pts;
+    });
+    const cciTotal = cciAgePts + cciComorbPts;
+    const surv10yPct = Math.max(0, Math.min(99, Math.round(Math.pow(0.983, Math.exp(cciTotal * 0.9)) * 100)));
+
+    if (!patient._manualCharlsonValue) {
+      patient.study.charlson_index = String(cciTotal);
+    }
+
+    // 2. FRAGILITAT CLÍNICA (CFS 1-9 · Rockwood Classification Tree 2020)
+    if (!patient.cfsTree || typeof patient.cfsTree !== "object") {
+      // Auto-estimació inicial conservadora basada en l'edat i SARC-F si encara no s'ha omplert l'arbre
+      const sarcf =
+        (Number(patient.sarcfStrength) || 0) +
+        (Number(patient.sarcfWalking) || 0) +
+        (Number(patient.sarcfChair) || 0) +
+        (Number(patient.sarcfStairs) || 0) +
+        (Number(patient.sarcfFalls) || 0);
+      patient.cfsTree = {
+        terminal: "no",
+        adl: "none",
+        iadl: sarcf >= 6 ? "yes" : "no",
+        slowed: sarcf >= 4 && sarcf < 6 ? "yes" : "no",
+        activity: age >= 70 ? "managing" : "well"
+      };
+    }
+
+    const t = patient.cfsTree;
+    let cfsScore = 3;
+    if (t.terminal === "yes") cfsScore = 9;
+    else if (t.adl === "bedbound") cfsScore = 8;
+    else if (t.adl === "complete") cfsScore = 7;
+    else if (t.adl === "partial") cfsScore = 6;
+    else if (t.iadl === "yes") cfsScore = 5;
+    else if (t.slowed === "yes") cfsScore = 4;
+    else if (t.activity === "very_fit") cfsScore = 1;
+    else if (t.activity === "well") cfsScore = 2;
+    else cfsScore = 3;
+
+    if (!patient._manualCfsValue) {
+      patient.study.cfs_fragilitat = String(cfsScore);
+    } else if (patient.study.cfs_fragilitat) {
+      const mCfs = Number(patient.study.cfs_fragilitat);
+      if (mCfs >= 1 && mCfs <= 9) cfsScore = mCfs;
+    }
+
+    const meta = CFS_META[cfsScore] || CFS_META[3];
+    const cciBadge = cciTotal >= 5 ? "badge-danger" : cciTotal >= 3 ? "badge-warning" : "badge-success";
+    const cciRisk = cciTotal >= 5 ? "Comorbiditat Alta" : cciTotal >= 3 ? "Comorbiditat Moderada" : "Comorbiditat Baixa";
+
+    return {
+      cciAgePts,
+      cciComorbPts,
+      cciTotal,
+      cciBadge,
+      cciRisk,
+      surv10yPct,
+      cciItems: items,
+      cfsScore,
+      cfsLabel: meta.label,
+      cfsRisk: meta.risk,
+      cfsBadge: meta.badge,
+      cfsDesc: meta.desc,
+      cfsTree: t
+    };
+  }
+
+  function renderCharlsonCfsWidget(containerEl, patient, onAfterChange) {
+    if (!containerEl || !patient) return;
+    const res = computeCharlsonAndCfs(patient);
+    const t = res.cfsTree;
+    const showIadl = t.terminal !== "yes" && t.adl === "none";
+    const showSlowed = showIadl && t.iadl !== "yes";
+    const showActivity = showSlowed && t.slowed !== "yes";
+
+    containerEl.innerHTML = `
+      <div class="screening-grid" style="grid-template-columns:repeat(auto-fit, minmax(320px, 1fr)); gap:14px;">
+        <!-- CALCULADORA AUTOMÀTICA: ÍNDEX DE CHARLSON (CCI) -->
+        <div class="score-card" style="border:1.5px solid #99f6e4;">
+          <div class="score-card-header" style="background:#f0fdfa;">
+            <div>
+              <h4 style="font-size:14px; font-weight:800; margin:0; color:#115e59;">🧮 Índex de Charlson (CCI · Auto)</h4>
+              <div style="font-size:11px; color:#475569; margin-top:2px;">Ajustat per edat (${patient.age || 0}a → <strong>+${res.cciAgePts} pts</strong>) + comorbiditats (<strong>+${res.cciComorbPts} pts</strong>)</div>
+            </div>
+            <span class="badge ${res.cciBadge}" style="font-size:12.5px; padding:4px 9px;">CCI: ${res.cciTotal}</span>
+          </div>
+          <div class="score-card-body">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:8px;">
+              <span style="font-size:11.5px; color:#0f766e; font-weight:700;">⚡ Auto-sincronitzat amb Edat, Antecedents i Estudi</span>
+              <button type="button" class="btn btn-sm btn-outline btn-cci-reseed" style="padding:2px 8px; font-size:11px;">🔄 Recalcular des d'antecedents</button>
+            </div>
+            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(210px, 1fr)); gap:5px; max-height:230px; overflow-y:auto; padding:6px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px;">
+              ${CHARLSON_ITEMS.map(
+                (it) => `
+                <label style="display:flex; align-items:center; gap:6px; font-size:11.5px; font-weight:${res.cciItems[it.key] ? "700" : "500"}; color:${res.cciItems[it.key] ? "#0f766e" : "#334155"}; margin:0; cursor:pointer; padding:2px 4px; border-radius:4px; background:${res.cciItems[it.key] ? "#ccfbf1" : "transparent"};">
+                  <input type="checkbox" class="cci-item-chk" data-cci-key="${it.key}" ${res.cciItems[it.key] ? "checked" : ""}>
+                  <span>${it.label} <strong style="color:#0d9488;">(+${it.pts})</strong></span>
+                </label>`
+              ).join("")}
+            </div>
+            <div class="score-result-banner ${res.cciTotal >= 5 ? "high-risk" : res.cciTotal >= 3 ? "moderate-risk" : "low-risk"}" style="margin-top:10px;">
+              <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
+                <strong>Charlson Total: ${res.cciTotal} punts (${res.cciRisk})</strong>
+                <span style="font-size:11.5px; font-weight:700;">Supervivència estimada 10a: ~${res.surv10yPct}%</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- CALCULADORA AUTOMÀTICA: FRAGILITAT CLÍNICA (CFS 1-9 · ROCKWOOD) -->
+        <div class="score-card" style="border:1.5px solid #bae6fd;">
+          <div class="score-card-header" style="background:#f0f9ff;">
+            <div>
+              <h4 style="font-size:14px; font-weight:800; margin:0; color:#075985;">🦯 Fragilitat Clínica (CFS 1–9 · Auto)</h4>
+              <div style="font-size:11px; color:#475569; margin-top:2px;">Arbre oficial Rockwood 2020 (estat basal 2 setmanes prèvies a l'ingrés)</div>
+            </div>
+            <span class="badge ${res.cfsBadge}" style="font-size:12.5px; padding:4px 9px;">CFS ${res.cfsScore}/9</span>
+          </div>
+          <div class="score-card-body">
+            <div class="form-group" style="margin-bottom:8px;">
+              <label style="font-size:11.5px; font-weight:700;">1. Malaltia terminal (esperança de vida &lt; 6 mesos)?</label>
+              <select class="form-control form-control-sm cfs-tree-sel" data-cfs-field="terminal">
+                <option value="no" ${t.terminal !== "yes" ? "selected" : ""}>No</option>
+                <option value="yes" ${t.terminal === "yes" ? "selected" : ""}>Sí → CFS 9 (Malalt terminal)</option>
+              </select>
+            </div>
+            ${
+              t.terminal !== "yes"
+                ? `
+              <div class="form-group" style="margin-bottom:8px;">
+                <label style="font-size:11.5px; font-weight:700;">2. Ajuda en Activitats Bàsiques (ABVD: bany, vestir, mobilitat)?</label>
+                <select class="form-control form-control-sm cfs-tree-sel" data-cfs-field="adl">
+                  <option value="none" ${t.adl === "none" ? "selected" : ""}>No · Independent per ABVD</option>
+                  <option value="partial" ${t.adl === "partial" ? "selected" : ""}>Ajuda parcial (exteriors, llar i part de bany/vestit) → CFS 6</option>
+                  <option value="complete" ${t.adl === "complete" ? "selected" : ""}>Dependent complet per cures personals (estable) → CFS 7</option>
+                  <option value="bedbound" ${t.adl === "bedbound" ? "selected" : ""}>Totalment dependent / encamat (no es recupera de procés lleu) → CFS 8</option>
+                </select>
+              </div>`
+                : ""
+            }
+            ${
+              showIadl
+                ? `
+              <div class="form-group" style="margin-bottom:8px;">
+                <label style="font-size:11.5px; font-weight:700;">3. Ajuda en Activitats Instrumentals (AIVD: compres, cuinar, medicació, finances)?</label>
+                <select class="form-control form-control-sm cfs-tree-sel" data-cfs-field="iadl">
+                  <option value="no" ${t.iadl !== "yes" ? "selected" : ""}>No · Independent per AIVD</option>
+                  <option value="yes" ${t.iadl === "yes" ? "selected" : ""}>Sí · Necessita ajuda en AIVD → CFS 5</option>
+                </select>
+              </div>`
+                : ""
+            }
+            ${
+              showSlowed
+                ? `
+              <div class="form-group" style="margin-bottom:8px;">
+                <label style="font-size:11.5px; font-weight:700;">4. Símptomes que limiten activitat (sensació d'estar 'alentit' o fatigat)?</label>
+                <select class="form-control form-control-sm cfs-tree-sel" data-cfs-field="slowed">
+                  <option value="no" ${t.slowed !== "yes" ? "selected" : ""}>No · Sense limitacions</option>
+                  <option value="yes" ${t.slowed === "yes" ? "selected" : ""}>Sí · Alentit / fatigat → CFS 4 (Vulnerable)</option>
+                </select>
+              </div>`
+                : ""
+            }
+            ${
+              showActivity
+                ? `
+              <div class="form-group" style="margin-bottom:8px;">
+                <label style="font-size:11.5px; font-weight:700;">5. Nivell d'activitat física habitual:</label>
+                <select class="form-control form-control-sm cfs-tree-sel" data-cfs-field="activity">
+                  <option value="very_fit" ${t.activity === "very_fit" ? "selected" : ""}>Exercici regular intens / molt actiu → CFS 1</option>
+                  <option value="well" ${t.activity === "well" ? "selected" : ""}>Actiu ocasionalment o estacionalment → CFS 2</option>
+                  <option value="managing" ${t.activity === "managing" || !t.activity ? "selected" : ""}>Sense exercici regular més enllà de caminar → CFS 3</option>
+                </select>
+              </div>`
+                : ""
+            }
+            <div class="score-result-banner ${res.cfsScore >= 5 ? "high-risk" : res.cfsScore === 4 ? "moderate-risk" : "low-risk"}" style="margin-top:10px;">
+              <div><strong>CFS ${res.cfsScore} — ${res.cfsLabel}</strong> <span class="badge ${res.cfsBadge}" style="margin-left:4px;">${res.cfsRisk}</span></div>
+              <div style="font-size:11.5px; margin-top:3px;">${res.cfsDesc}</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+
+    const notify = () => {
+      computeCharlsonAndCfs(patient);
+      saveState();
+      if (typeof onAfterChange === "function") onAfterChange();
+      else renderAll();
+    };
+
+    containerEl.querySelectorAll(".cci-item-chk").forEach((chk) => {
+      chk.addEventListener("change", () => {
+        const key = chk.getAttribute("data-cci-key");
+        const meta = CHARLSON_ITEMS.find((x) => x.key === key);
+        patient._manualCharlson = true;
+        patient._manualCharlsonValue = false;
+        patient.charlsonItems[key] = chk.checked;
+        if (chk.checked && meta?.overrides) patient.charlsonItems[meta.overrides] = false;
+        if (chk.checked && meta?.excludes) patient.charlsonItems[meta.excludes] = false;
+        notify();
+      });
+    });
+
+    containerEl.querySelector(".btn-cci-reseed")?.addEventListener("click", () => {
+      patient._manualCharlson = false;
+      patient._manualCharlsonValue = false;
+      patient.charlsonItems = {};
+      patient.charlsonItems = seedCharlsonFromAntecedents(patient);
+      notify();
+    });
+
+    containerEl.querySelectorAll(".cfs-tree-sel").forEach((sel) => {
+      sel.addEventListener("change", () => {
+        const f = sel.getAttribute("data-cfs-field");
+        patient._manualCfsValue = false;
+        patient.cfsTree[f] = sel.value;
+        notify();
+      });
+    });
+  }
+
   window.PHOENIX_APP = {
     getState: () => state,
     getActivePatient,
     getActiveDay,
     computeMetrics,
+    computeCharlsonAndCfs,
+    renderCharlsonCfsWidget,
     saveState,
     renderAll,
     goToScreen,
