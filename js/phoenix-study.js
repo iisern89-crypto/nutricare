@@ -483,8 +483,24 @@
           if (key === "cfs_fragilitat") p._manualCfsValue = val !== "";
           if (key === "bia_ing_asmi" && val !== "") p.ewgsopAsmi = Number(val);
           if (key === "panxell_ingres_cm" && val !== "") p.ewgsopCalfCm = Number(val);
+          if (key === "desti_alta_hosp") {
+            delete p._manualFollowupActive;
+            if (val === "4" || val === "5") p.followupStatus = "exitus";
+            else if (val === "1" || val === "2" || val === "3") p.followupStatus = "finished";
+            else if (!s.data_alta_hosp) p.followupStatus = "active";
+            p.updatedAt = new Date().toISOString();
+          }
+          if (key === "data_alta_hosp") {
+            delete p._manualFollowupActive;
+            if (val && p.followupStatus !== "exitus") p.followupStatus = "finished";
+            else if (!val && !s.desti_alta_hosp) p.followupStatus = "active";
+            p.updatedAt = new Date().toISOString();
+          }
         }
         window.PHOENIX_APP.saveState();
+        if (key === "desti_alta_hosp" || key === "data_alta_hosp") {
+          window.PHOENIX_APP.renderAll();
+        }
       });
     });
 
