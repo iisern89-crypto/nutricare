@@ -109,8 +109,11 @@
       citrateHours: 24,
       clevidipineRateMlH: 0,
       clevidipineHours: 24,
-      // Pantalla 3: Via Oral
+      // Pantalla 6: Via Oral
       oralActive: false,
+      oralSubtab: "diet", // "diet" | "foods"
+      oralFoodsMode: "foods_only", // "foods_only" | "add_to_tray"
+      oralCustomFoods: [],
       oralDietName: location === "PLANTA" ? "DIETA INGRÉS" : "SEMILIQUIDA",
       comstockExpanded: true,
       meals: {
@@ -605,17 +608,41 @@
       };
     });
 
+    // Aliments concrets per àpat (Via Oral: iogurt, truita, suc, brou... + manuals)
+    const customFoodsList = Array.isArray(day.oralCustomFoods) ? day.oralCustomFoods : [];
+    const customFoodsTotals = { kcal: 0, proteinG: 0, lipidsG: 0, carbsG: 0, fiberG: 0, count: customFoodsList.length };
+    if (day.oralActive && customFoodsList.length > 0) {
+      customFoodsList.forEach((cf) => {
+        const qty = Number(cf.qty) || 1;
+        customFoodsTotals.kcal += (Number(cf.kcal) || 0) * qty;
+        customFoodsTotals.proteinG += (Number(cf.protein) || 0) * qty;
+        customFoodsTotals.lipidsG += (Number(cf.lipids) || 0) * qty;
+        customFoodsTotals.carbsG += (Number(cf.carbs) || 0) * qty;
+        customFoodsTotals.fiberG += (Number(cf.fiber) || 0) * qty;
+      });
+    }
+    const useCustomOnly = Boolean(day.oralActive && customFoodsList.length > 0 && (day.oralFoodsMode || "foods_only") === "foods_only");
+    const addCustomToTray = Boolean(day.oralActive && customFoodsList.length > 0 && day.oralFoodsMode === "add_to_tray");
+
+    const finalOralKcal = day.oralActive ? (useCustomOnly ? customFoodsTotals.kcal : totalTrayKcal + (addCustomToTray ? customFoodsTotals.kcal : 0)) : 0;
+    const finalOralProt = day.oralActive ? (useCustomOnly ? customFoodsTotals.proteinG : totalTrayProt + (addCustomToTray ? customFoodsTotals.proteinG : 0)) : 0;
+    const finalOralLip = day.oralActive ? (useCustomOnly ? customFoodsTotals.lipidsG : totalTrayLip + (addCustomToTray ? customFoodsTotals.lipidsG : 0)) : 0;
+    const finalOralCarbs = day.oralActive ? (useCustomOnly ? customFoodsTotals.carbsG : totalTrayCarbs + (addCustomToTray ? customFoodsTotals.carbsG : 0)) : 0;
+    const finalOralFiber = day.oralActive ? (useCustomOnly ? customFoodsTotals.fiberG : totalTrayFiber + (addCustomToTray ? customFoodsTotals.fiberG : 0)) : 0;
+
     const oralTray = {
       diet,
       active: Boolean(day.oralActive),
-      globalEatenPct: globalEatenFraction * 100,
-      prescribedKcal: day.oralActive && diet ? diet.kcal : 0,
-      prescribedProteinG: day.oralActive && diet ? diet.protein : 0,
-      kcal: day.oralActive ? totalTrayKcal : 0,
-      proteinG: day.oralActive ? totalTrayProt : 0,
-      lipidsG: day.oralActive ? totalTrayLip : 0,
-      carbsG: day.oralActive ? totalTrayCarbs : 0,
-      fiberG: day.oralActive ? totalTrayFiber : 0,
+      useCustomOnly,
+      customFoods: customFoodsTotals,
+      globalEatenPct: useCustomOnly ? 100 : globalEatenFraction * 100,
+      prescribedKcal: day.oralActive ? (useCustomOnly ? customFoodsTotals.kcal : (diet ? diet.kcal : 0) + (addCustomToTray ? customFoodsTotals.kcal : 0)) : 0,
+      prescribedProteinG: day.oralActive ? (useCustomOnly ? customFoodsTotals.proteinG : (diet ? diet.protein : 0) + (addCustomToTray ? customFoodsTotals.proteinG : 0)) : 0,
+      kcal: finalOralKcal,
+      proteinG: finalOralProt,
+      lipidsG: finalOralLip,
+      carbsG: finalOralCarbs,
+      fiberG: finalOralFiber,
       meals: mealBreakdown
     };
 
@@ -1229,6 +1256,7 @@
     renderTopContextBar(patient, day, m);
     renderWizardBanner(patient, day, m);
     renderScreenStepper(patient, day, m);
+    updateLabChecklistBadge();
 
     // Mostrar només la pantalla actual (screen-1 .. screen-10)
     for (let i = 1; i <= 10; i++) {
@@ -2232,6 +2260,22 @@ Respon ÚNICAMENT amb un objecte JSON vàlid amb aquest format exacte:
 
     if (!day.oralActive) return;
 
+    // Sub-pestanya activa de Via Oral ("diet" vs "foods")
+    const oralSub = day.oralSubtab === "foods" ? "foods" : "diet";
+    const dietPanel = document.getElementById("oral-panel-diet");
+    const foodsPanel = document.getElementById("oral-panel-foods");
+    if (dietPanel) dietPanel.style.display = oralSub === "diet" ? "block" : "none";
+    if (foodsPanel) foodsPanel.style.display = oralSub === "foods" ? "block" : "none";
+    document.getElementById("subtab-oral-diet")?.classList.toggle("active", oralSub === "diet");
+    document.getElementById("subtab-oral-foods")?.classList.toggle("active", oralSub === "foods");
+    const customCount = (day.oralCustomFoods || []).length;
+    const foodsTabBtn = document.getElementById("subtab-oral-foods");
+    if (foodsTabBtn) {
+      foodsTabBtn.textContent = `🥣 Aliments Concrets per Àpat (+ Manual)${customCount > 0 ? ` (${customCount})` : ""}`;
+    }
+
+    renderOralCustomFoods(day, m);
+
     const hasCloudKey = Boolean(getGeminiApiKey());
     const modeBadge = document.getElementById("badge-photo-agent-mode");
     if (modeBadge) {
@@ -2484,6 +2528,118 @@ Respon ÚNICAMENT amb un objecte JSON vàlid amb aquest format exacte:
     }
 
     renderSupplementsList(day);
+  }
+
+  function updateFoodCatalogPreview() {
+    const sel = document.getElementById("sel-food-item");
+    const qtyEl = document.getElementById("inp-food-qty");
+    const prevEl = document.getElementById("food-item-preview");
+    if (!sel || !prevEl) return;
+    const foods = window.HUMT_DATA.commonOralFoods || [];
+    const item = foods.find((f) => f.id === sel.value) || foods[0];
+    const qty = Math.max(0.25, Number(qtyEl?.value) || 1);
+    if (!item) {
+      prevEl.textContent = "";
+      return;
+    }
+    prevEl.innerHTML = `Orientatiu (${qty}× ${item.portion}): 🔥 <strong>${fmt(item.kcal * qty, 0)} kcal</strong> · 🥩 <strong>${fmt(item.protein * qty, 1)} g Prot</strong> · 💧 <strong>${fmt(item.lipids * qty, 1)} g Líp</strong> · 🍞 ${fmt(item.carbs * qty, 1)} g HC`;
+  }
+
+  function renderOralCustomFoods(day, m) {
+    setVal("sel-oral-foods-mode", day.oralFoodsMode || "foods_only");
+    const sel = document.getElementById("sel-food-item");
+    if (sel && sel.options.length === 0) {
+      const foods = window.HUMT_DATA.commonOralFoods || [];
+      const groups = [...new Set(foods.map((f) => f.group))];
+      sel.innerHTML = groups
+        .map(
+          (g) => `
+          <optgroup label="${g}">
+            ${foods
+              .filter((f) => f.group === g)
+              .map((f) => `<option value="${f.id}">${f.name} — ${f.portion} (${f.kcal} kcal · ${f.protein}g P · ${f.lipids}g L)</option>`)
+              .join("")}
+          </optgroup>
+        `
+        )
+        .join("");
+    }
+    updateFoodCatalogPreview();
+
+    const listEl = document.getElementById("oral-custom-foods-list");
+    if (!listEl) return;
+    const items = Array.isArray(day.oralCustomFoods) ? day.oralCustomFoods : [];
+    if (items.length === 0) {
+      listEl.innerHTML = `<div style="font-size:12.5px; color:var(--text-muted); padding:10px; background:#f8fafc; border:1px dashed #cbd5e1; border-radius:8px;">Encara no has afegit cap aliment concret avui. Tria un aliment de la llista (ex: <em>iogurt, truita, suc, brou...</em>) o introdueix-ne un manualment.</div>`;
+      return;
+    }
+
+    const mealMeta = [
+      { key: "breakfast", label: "☕ Esmorzar" },
+      { key: "lunch", label: "🍽️ Dinar" },
+      { key: "snack", label: "🍎 Berenar" },
+      { key: "dinner", label: "🌙 Sopar" }
+    ];
+
+    const groupedHtml = mealMeta
+      .map((mm) => {
+        const sub = items.map((it, idx) => ({ ...it, _idx: idx })).filter((it) => (it.mealKey || "lunch") === mm.key);
+        if (!sub.length) return "";
+        const mKcal = sub.reduce((a, x) => a + (Number(x.kcal) || 0) * (Number(x.qty) || 1), 0);
+        const mProt = sub.reduce((a, x) => a + (Number(x.protein) || 0) * (Number(x.qty) || 1), 0);
+        const mLip = sub.reduce((a, x) => a + (Number(x.lipids) || 0) * (Number(x.qty) || 1), 0);
+        return `
+          <div style="border:1px solid var(--border); border-radius:8px; padding:10px; background:#fff; margin-bottom:8px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:6px; padding-bottom:5px; border-bottom:1px solid #f1f5f9;">
+              <strong style="font-size:13px; color:var(--primary-dark);">${mm.label}</strong>
+              <span style="font-size:12px; font-weight:800; color:#0f172a;">🔥 ${fmt(mKcal, 0)} kcal · 🥩 ${fmt(mProt, 1)}g P · 💧 ${fmt(mLip, 1)}g L</span>
+            </div>
+            ${sub
+              .map((it) => {
+                const q = Number(it.qty) || 1;
+                return `
+                  <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:5px 0; border-bottom:1px dashed #f1f5f9; font-size:12.5px; flex-wrap:wrap;">
+                    <div>
+                      <strong>${q !== 1 ? `${q}× ` : ""}${it.name}</strong>
+                      ${it.isManual ? `<span class="badge badge-warning" style="font-size:10px; margin-left:4px;">Manual</span>` : ""}
+                      <span style="color:var(--text-muted); font-size:11.5px; margin-left:6px;">
+                        ${fmt((Number(it.kcal) || 0) * q, 0)} kcal · ${fmt((Number(it.protein) || 0) * q, 1)}g Prot · ${fmt((Number(it.lipids) || 0) * q, 1)}g Líp
+                      </span>
+                    </div>
+                    <button type="button" class="btn btn-sm btn-danger-outline btn-del-custom-food" data-food-idx="${it._idx}" style="padding:2px 7px; font-size:11px;">✕</button>
+                  </div>
+                `;
+              })
+              .join("")}
+          </div>
+        `;
+      })
+      .join("");
+
+    const cf = m.oralTray.customFoods;
+    const modeNote =
+      (day.oralFoodsMode || "foods_only") === "foods_only"
+        ? "Mode actiu: <strong>Només aliments concrets</strong> (no suma la safata hospitalària)."
+        : "Mode actiu: <strong>Sumat a la safata hospitalària</strong>.";
+
+    listEl.innerHTML = `
+      ${groupedHtml}
+      <div style="padding:10px 12px; background:#f0fdfa; border:1.5px solid #5eead4; border-radius:8px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+        <div style="font-size:12px; color:#115e59;">${modeNote}</div>
+        <div style="font-size:13px; font-weight:800; color:#134e4a;">
+          Total Aliments: 🔥 ${fmt(cf.kcal, 0)} kcal · 🥩 ${fmt(cf.proteinG, 1)}g Prot · 💧 ${fmt(cf.lipidsG, 1)}g Líp
+        </div>
+      </div>
+    `;
+
+    listEl.querySelectorAll(".btn-del-custom-food").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const idx = Number(btn.getAttribute("data-food-idx"));
+        day.oralCustomFoods.splice(idx, 1);
+        saveState();
+        renderAll();
+      });
+    });
   }
 
   function renderSupplementsList(day) {
@@ -3194,9 +3350,18 @@ Respon ÚNICAMENT amb un objecte JSON vàlid amb aquest format exacte:
         `• Aports no nutricionals (${parts.filter(Boolean).join(", ")}): ${fmt(m.nonNutr.kcal, 0)} kcal (${fmt(m.nonNutr.carbsG, 1)}g gluc, ${fmt(m.nonNutr.lipidsG, 1)}g líp)`
       );
     }
-    if (day.oralActive && m.oralTray.diet) {
+    if (day.oralActive && m.oralTray.useCustomOnly) {
+      const fNames = (day.oralCustomFoods || []).map((f) => `${Number(f.qty) !== 1 ? f.qty + "x " : ""}${f.name}`).join(", ");
       lines.push(
-        `• Via Oral: Dieta ${m.oralTray.diet.name} (Ingesta Comstock ${fmt(m.oralTray.globalEatenPct, 0)}%) -> ${fmt(m.oralTray.kcal, 0)} kcal i ${fmt(m.oralTray.proteinG, 1)} g Prot`
+        `• Via Oral (Aliments concrets: ${fNames}) -> ${fmt(m.oralTray.kcal, 0)} kcal, ${fmt(m.oralTray.proteinG, 1)} g Prot i ${fmt(m.oralTray.lipidsG, 1)} g Líp`
+      );
+    } else if (day.oralActive && m.oralTray.diet) {
+      const extraTxt =
+        day.oralFoodsMode === "add_to_tray" && (day.oralCustomFoods || []).length > 0
+          ? ` + Aliments concrets (${(day.oralCustomFoods || []).map((f) => f.name).join(", ")})`
+          : "";
+      lines.push(
+        `• Via Oral: Dieta ${m.oralTray.diet.name} (Ingesta Comstock ${fmt(m.oralTray.globalEatenPct, 0)}%${extraTxt}) -> ${fmt(m.oralTray.kcal, 0)} kcal i ${fmt(m.oralTray.proteinG, 1)} g Prot`
       );
     } else if (day.oralEvaluated && day.oralNoReason) {
       const oMap = {
@@ -3663,7 +3828,97 @@ Respon ÚNICAMENT amb un objecte JSON vàlid amb aquest format exacte:
 
     const activeOverlays = overlayVarDefs.filter((ov) => evoChartState[ov.key]);
 
-    // Barra superior de mode principal (Energia / Proteïnes / % Adequació)
+    // 0. Targetes automàtiques d'Anàlisi de Tendències, Transicions Metabòliques i Empitjoraments
+    const insightsEl = document.getElementById("evolution-clinical-insights");
+    if (insightsEl) {
+      const uciList = list.filter((x) => x.day.location === "UCI");
+      const plantaList = list.filter((x) => x.day.location === "PLANTA");
+      const avgOf = (arr, fn) => (arr.length ? arr.reduce((a, x) => a + fn(x), 0) / arr.length : null);
+
+      const uciKcalPct = avgOf(uciList, (x) => x.metrics.totals.kcalAdequacyPct);
+      const uciProtPct = avgOf(uciList, (x) => x.metrics.totals.proteinAdequacyPct);
+      const plKcalPct = avgOf(plantaList, (x) => x.metrics.totals.kcalAdequacyPct);
+      const plProtPct = avgOf(plantaList, (x) => x.metrics.totals.proteinAdequacyPct);
+      const allKcalPct = avgOf(list, (x) => x.metrics.totals.kcalAdequacyPct) || 0;
+      const allProtPct = avgOf(list, (x) => x.metrics.totals.proteinAdequacyPct) || 0;
+
+      const cumDefKcal = list.reduce((a, x) => a + (x.metrics.totals.deficitKcal || 0), 0);
+      const cumDefProt = list.reduce((a, x) => a + ((x.metrics.totals.proteinG || 0) - (x.metrics.targets.proteinG || 0)), 0);
+
+      // Detecció automàtica de transicions metabòliques i signes d'empitjorament
+      const trendBadges = [];
+      const pcrPts = list.map((x) => numOrNull(x.day.labPcr)).filter((v) => v !== null);
+      const phosPts = list.map((x) => numOrNull(x.day.labPhosphate)).filter((v) => v !== null);
+      const insPts = list.map((x) => numOrNull(x.day.insulin24h)).filter((v) => v !== null);
+      const glyPts = list.map((x) => numOrNull(x.day.glyMean)).filter((v) => v !== null);
+      const ucrPts = list.map((x) => (x.metrics.ucr ? x.metrics.ucr.ucrSI : null)).filter((v) => v !== null);
+      const nBalPts = list.map((x) => (x.metrics.nitrogen.hasUrea24h ? x.metrics.nitrogen.balance : null)).filter((v) => v !== null);
+
+      if (insPts.length >= 2) {
+        const dIns = ((insPts[insPts.length - 1] - insPts[0]) / Math.max(1, insPts[0])) * 100;
+        if (dIns <= -20) trendBadges.push({ bg: "#dcfce7", col: "#15803d", txt: `🟢 Transició anabòlica: Insulina ${fmt(dIns, 0)}%` });
+        else if (dIns >= 30) trendBadges.push({ bg: "#fee2e2", col: "#b91c1c", txt: `🔴 Resistència insulina en ascens (+${fmt(dIns, 0)}%)` });
+      }
+      if (pcrPts.length >= 2) {
+        const lastP = pcrPts[pcrPts.length - 1];
+        const prevP = pcrPts[pcrPts.length - 2];
+        if (lastP > 100 && lastP > prevP * 1.25) trendBadges.push({ bg: "#fee2e2", col: "#b91c1c", txt: `🔴 Repunt inflamatori: PCR ${fmt(prevP, 0)} → ${fmt(lastP, 0)} mg/L` });
+        else if (prevP > 40 && lastP < prevP * 0.7) trendBadges.push({ bg: "#dcfce7", col: "#15803d", txt: `🟢 Resolució inflamatòria: PCR ${fmt(prevP, 0)} → ${fmt(lastP, 0)}` });
+      }
+      if (phosPts.some((v) => v < 2.5)) {
+        const minPh = Math.min(...phosPts);
+        trendBadges.push({ bg: "#fef3c7", col: "#b45309", txt: `⚠️ Hipofosfatèmia detectada (mín ${fmt(minPh, 1)} mg/dL · vigilar refeeding)` });
+      }
+      if (glyPts.some((v) => v > 180)) {
+        trendBadges.push({ bg: "#ffedd5", col: "#c2410c", txt: `⚠️ Hiperglucèmia >180 mg/dL en seguiment` });
+      }
+      if (ucrPts.length && ucrPts[ucrPts.length - 1] > 140) {
+        trendBadges.push({ bg: "#fee2e2", col: "#b91c1c", txt: `🔴 Catabolisme elevat (UCR ${fmt(ucrPts[ucrPts.length - 1], 0)})` });
+      }
+      if (nBalPts.length && nBalPts[nBalPts.length - 1] > 2) {
+        trendBadges.push({ bg: "#dcfce7", col: "#15803d", txt: `🟢 Balanç N anabòlic (+${fmt(nBalPts[nBalPts.length - 1], 1)} g/24h)` });
+      }
+      if (uciKcalPct !== null && plKcalPct !== null && plKcalPct < uciKcalPct - 12) {
+        trendBadges.push({ bg: "#fef3c7", col: "#92400e", txt: `📉 Caiguda en transició UCI → Planta (${fmt(uciKcalPct, 0)}% → ${fmt(plKcalPct, 0)}% Kcal)` });
+      }
+
+      insightsEl.innerHTML = `
+        <div style="background:#fff; border:1px solid var(--border); border-radius:10px; padding:10px 12px;">
+          <div style="font-size:10.5px; font-weight:800; color:var(--text-muted); text-transform:uppercase;">🎯 Adequació Mitjana (${list.length} dies)</div>
+          <div style="font-size:14px; font-weight:800; color:#0f172a; margin-top:2px;">
+            Kcal: <span style="color:${allKcalPct >= 80 ? "#15803d" : allKcalPct >= 65 ? "#d97706" : "#dc2626"};">${fmt(allKcalPct, 0)}%</span> ·
+            Prot: <span style="color:${allProtPct >= 80 ? "#15803d" : allProtPct >= 65 ? "#d97706" : "#dc2626"};">${fmt(allProtPct, 0)}%</span>
+          </div>
+          <div style="font-size:11px; color:var(--text-muted); margin-top:2px;">
+            ${uciKcalPct !== null ? `UCI (${uciList.length}d): <strong>${fmt(uciKcalPct, 0)}%</strong> Kcal / <strong>${fmt(uciProtPct, 0)}%</strong> Prot` : "Sense dies UCI"}
+            ${plKcalPct !== null ? ` · Planta (${plantaList.length}d): <strong>${fmt(plKcalPct, 0)}%</strong> Kcal / <strong>${fmt(plProtPct, 0)}%</strong> Prot` : ""}
+          </div>
+        </div>
+        <div style="background:#fff; border:1px solid var(--border); border-radius:10px; padding:10px 12px;">
+          <div style="font-size:10.5px; font-weight:800; color:var(--text-muted); text-transform:uppercase;">⚡ Balanç Acumulat Estada</div>
+          <div style="font-size:14px; font-weight:800; color:${cumDefKcal < -2000 ? "#dc2626" : cumDefKcal < 0 ? "#b45309" : "#15803d"}; margin-top:2px;">
+            ${cumDefKcal >= 0 ? "+" : ""}${fmt(cumDefKcal, 0)} kcal · ${cumDefProt >= 0 ? "+" : ""}${fmt(cumDefProt, 0)} g Prot
+          </div>
+          <div style="font-size:11px; color:var(--text-muted); margin-top:2px;">
+            ${cumDefKcal < -4000 ? "🚨 Dèficit energètic acumulat important" : cumDefKcal < 0 ? "Dèficit calòric acumulat respecte als objectius" : "✅ Cobertura acumulada assolida"}
+          </div>
+        </div>
+        <div style="background:#fff; border:1px solid var(--border); border-radius:10px; padding:10px 12px;">
+          <div style="font-size:10.5px; font-weight:800; color:var(--text-muted); text-transform:uppercase;">🔬 Transicions i Alertes Metabòliques</div>
+          <div style="display:flex; flex-wrap:wrap; gap:4px; margin-top:4px;">
+            ${
+              trendBadges.length > 0
+                ? trendBadges
+                    .map((b) => `<span style="font-size:10.5px; font-weight:800; padding:2px 7px; border-radius:999px; background:${b.bg}; color:${b.col};">${b.txt}</span>`)
+                    .join("")
+                : `<span style="font-size:11.5px; color:var(--text-muted);">Registra paràmetres metabòlics (PCR, Fosfat, Insulina, UCR) per detectar transicions automàticament.</span>`
+            }
+          </div>
+        </div>
+      `;
+    }
+
+    // Barra superior de mode principal + Perfils Clínics ràpids (1 clic)
     if (modeBarEl) {
       const modes = [
         { id: "energy", label: "🔥 Energia (kcal/24h)" },
@@ -3671,7 +3926,7 @@ Respon ÚNICAMENT amb un objecte JSON vàlid amb aquest format exacte:
         { id: "adequacy", label: "📊 % Adequació (Kcal i Prot)" }
       ];
       modeBarEl.innerHTML = `
-        <div style="display:flex; flex-wrap:wrap; gap:6px;">
+        <div style="display:flex; flex-wrap:wrap; gap:6px; align-items:center;">
           ${modes
             .map(
               (md) => `
@@ -3682,15 +3937,46 @@ Respon ÚNICAMENT amb un objecte JSON vàlid amb aquest format exacte:
             )
             .join("")}
         </div>
-        ${
-          activeOverlays.length > 0
-            ? `<button type="button" class="btn btn-sm btn-outline" id="btn-evo-clear-vars" style="font-size:11.5px;">✕ Netejar ${activeOverlays.length} paràmetre${activeOverlays.length > 1 ? "s" : ""}</button>`
-            : `<span style="font-size:11.5px; color:var(--text-muted); font-weight:600;">Activa paràmetres a sota per veure'ls en un panell dedicat sense sol·lapament</span>`
-        }
+        <div style="display:flex; flex-wrap:wrap; gap:5px; align-items:center;">
+          <span style="font-size:11px; font-weight:800; color:var(--text-muted);">Perfils ràpids:</span>
+          <button type="button" class="btn btn-sm btn-soft-green evo-preset-btn" data-evo-preset="catab" style="font-size:11px;">🔥 Catabolisme / Anabolisme</button>
+          <button type="button" class="btn btn-sm btn-soft-green evo-preset-btn" data-evo-preset="refeed" style="font-size:11px;">🦴 Refeeding / Hepàtic</button>
+          <button type="button" class="btn btn-sm btn-soft-green evo-preset-btn" data-evo-preset="trans" style="font-size:11px;">🏥 Transició UCI→Planta</button>
+          ${
+            activeOverlays.length > 0
+              ? `<button type="button" class="btn btn-sm btn-danger-outline" id="btn-evo-clear-vars" style="font-size:11px;">✕ Netejar (${activeOverlays.length})</button>`
+              : ""
+          }
+        </div>
       `;
       modeBarEl.querySelectorAll(".evo-mode-btn").forEach((b) => {
         b.addEventListener("click", () => {
           evoChartState.mode = b.getAttribute("data-evo-mode") || "energy";
+          renderModals(patient, day);
+        });
+      });
+      modeBarEl.querySelectorAll(".evo-preset-btn").forEach((b) => {
+        b.addEventListener("click", () => {
+          const pr = b.getAttribute("data-evo-preset");
+          overlayVarDefs.forEach((ov) => (evoChartState[ov.key] = false));
+          if (pr === "catab") {
+            evoChartState.mode = "energy";
+            evoChartState.ucr = true;
+            evoChartState.nBalance = true;
+            evoChartState.pcr = true;
+            evoChartState.insulin = true;
+          } else if (pr === "refeed") {
+            evoChartState.mode = "energy";
+            evoChartState.phosphate = true;
+            evoChartState.glyMean = true;
+            evoChartState.ast = true;
+            evoChartState.alt = true;
+          } else if (pr === "trans") {
+            evoChartState.mode = "adequacy";
+            evoChartState.weight = true;
+            evoChartState.prealbumin = true;
+            evoChartState.albumin = true;
+          }
           renderModals(patient, day);
         });
       });
@@ -3737,19 +4023,19 @@ Respon ÚNICAMENT amb un objecte JSON vàlid amb aquest format exacte:
     }
 
     if (chartEl) {
-      // Amplada dinàmica perquè les columnes i objectius mai quedin atapaïts (scroll horitzontal suau si hi ha >8 dies)
-      const padL = 60,
-        padR = 128,
-        padT = 44,
-        padB = 56;
-      const minColW = 94;
-      const w = Math.max(880, padL + padR + Math.max(1, list.length) * minColW);
+      // Gràfica més gran, clara i espaiada per analitzar tendències i transicions clíniques
+      const padL = 66,
+        padR = 142,
+        padT = 56,
+        padB = 60;
+      const minColW = 108;
+      const w = Math.max(1040, padL + padR + Math.max(1, list.length) * minColW);
       const plotW = w - padL - padR;
       const groupW = plotW / Math.max(1, list.length);
       const dayCenters = list.map((_, i) => padL + i * groupW + groupW / 2);
 
       // ======================== PANELL SUPERIOR (NUTRICIÓ) ========================
-      const hTop = 330;
+      const hTop = 395;
       const plotH = hTop - padT - padB;
       const refWorkWeight =
         list.length > 0 ? list[list.length - 1].metrics.anthropometry.workWeight || patient.admissionWeightKg || 70 : 70;
@@ -3760,10 +4046,34 @@ Respon ÚNICAMENT amb un objecte JSON vàlid amb aquest format exacte:
       let topTargetSvg = "";
       let yAxisTitle = "Energia (kcal / 24h)";
 
-      // Guies verticals suaus per dia (alineades amb el panell inferior)
+      // Bandes suaus d'ubicació (Pre-UCI / UCI / Planta), cinta de fase clínica superior i línies de transició
       let vGuidesTop = "";
-      dayCenters.forEach((cx) => {
+      const phasePalette = {
+        aguda: { bg: "#fee2e2", col: "#991b1b", txt: "Aguda" },
+        aguda_estable: { bg: "#fef3c7", col: "#92400e", txt: "Ag. estable" },
+        estable: { bg: "#dcfce7", col: "#166534", txt: "Estable" }
+      };
+      list.forEach(({ day: d }, i) => {
+        const x0 = padL + i * groupW;
+        const cx = dayCenters[i];
+        if (d.location === "PRE_UCI") {
+          vGuidesTop += `<rect x="${x0}" y="${padT}" width="${groupW}" height="${plotH}" fill="#fffbeb" opacity="0.65"/>`;
+        } else if (d.location === "PLANTA") {
+          vGuidesTop += `<rect x="${x0}" y="${padT}" width="${groupW}" height="${plotH}" fill="#f0f9ff" opacity="0.72"/>`;
+        }
         vGuidesTop += `<line x1="${cx}" y1="${padT}" x2="${cx}" y2="${padT + plotH}" stroke="#f1f5f9" stroke-width="1"/>`;
+        // Cinta superior de fase clínica
+        const ph = phasePalette[d.clinicalPhase] || phasePalette.aguda;
+        vGuidesTop += `<rect x="${cx - 32}" y="8" width="64" height="16" rx="8" fill="${ph.bg}"/>`;
+        vGuidesTop += `<text x="${cx}" y="19" text-anchor="middle" font-size="8.8" font-weight="800" fill="${ph.col}">${ph.txt}</text>`;
+        // Marcador vertical de transició d'ubicació (ex: UCI -> Planta)
+        if (i > 0 && list[i - 1].day.location !== d.location) {
+          const prevL = list[i - 1].day.location === "PRE_UCI" ? "Pre-UCI" : list[i - 1].day.location;
+          const curL = d.location === "PRE_UCI" ? "Pre-UCI" : d.location;
+          vGuidesTop += `<line x1="${x0}" y1="26" x2="${x0}" y2="${padT + plotH}" stroke="#0284c7" stroke-width="2" stroke-dasharray="5,4"/>`;
+          vGuidesTop += `<rect x="${x0 - 46}" y="27" width="92" height="16" rx="4" fill="#e0f2fe" stroke="#38bdf8" stroke-width="1"/>`;
+          vGuidesTop += `<text x="${x0}" y="38" text-anchor="middle" font-size="8.8" font-weight="800" fill="#0369a1">🏥 ${prevL} → ${curL}</text>`;
+        }
       });
 
       if (mode === "adequacy") {
@@ -3956,12 +4266,24 @@ Respon ÚNICAMENT amb un objecte JSON vàlid amb aquest format exacte:
       // ======================== PANELL INFERIOR DEDICAT (PARÀMETRES SELECCIONATS · ZERO SOL·LAPAMENT) ========================
       let lowerPanelHtml = "";
       if (activeOverlays.length > 0) {
-        const hLow = Math.max(210, 170 + Math.min(4, activeOverlays.length) * 20);
-        const lowPadT = 30;
-        const lowPadB = 34;
+        const hLow = Math.max(255, 205 + Math.min(5, activeOverlays.length) * 26);
+        const lowPadT = 34;
+        const lowPadB = 38;
         const lowPlotH = hLow - lowPadT - lowPadB;
 
         let lowGrid = "";
+        // Bandes suaus d'ubicació i línies de transició també sincronitzades al panell inferior
+        list.forEach(({ day: d }, i) => {
+          const x0 = padL + i * groupW;
+          if (d.location === "PRE_UCI") {
+            lowGrid += `<rect x="${x0}" y="${lowPadT}" width="${groupW}" height="${lowPlotH}" fill="#fffbeb" opacity="0.5"/>`;
+          } else if (d.location === "PLANTA") {
+            lowGrid += `<rect x="${x0}" y="${lowPadT}" width="${groupW}" height="${lowPlotH}" fill="#f0f9ff" opacity="0.55"/>`;
+          }
+          if (i > 0 && list[i - 1].day.location !== d.location) {
+            lowGrid += `<line x1="${x0}" y1="${lowPadT}" x2="${x0}" y2="${lowPadT + lowPlotH}" stroke="#0284c7" stroke-width="1.8" stroke-dasharray="5,4"/>`;
+          }
+        });
         for (let s = 0; s <= 4; s++) {
           const y = lowPadT + (lowPlotH / 4) * s;
           lowGrid += `<line x1="${padL}" y1="${y}" x2="${w - padR}" y2="${y}" stroke="#f1f5f9" stroke-width="1"/>`;
@@ -4420,6 +4742,7 @@ Respon ÚNICAMENT amb un objecte JSON vàlid amb aquest format exacte:
     nextD.giDiarrheaCount = 0;
     nextD.giDistension = "normal";
     nextD.giConstipationDays = 0;
+    nextD.oralCustomFoods = [];
     nextD.clinicalNotes = "";
 
     if (targetLocation === "PLANTA") {
@@ -5570,10 +5893,134 @@ Respon ÚNICAMENT amb un objecte JSON vàlid amb aquest format exacte:
 
     // Modals
     document.getElementById("btn-open-evolution-modal")?.addEventListener("click", () => {
+      renderModals(getActivePatient(), getActiveDay());
       document.getElementById("modal-evolution")?.classList.add("open");
+    });
+    document.getElementById("btn-evo-fullscreen")?.addEventListener("click", () => {
+      const winEl = document.getElementById("evo-modal-window");
+      const btn = document.getElementById("btn-evo-fullscreen");
+      if (!winEl) return;
+      const isFull = winEl.getAttribute("data-fullscreen") === "1";
+      if (isFull) {
+        winEl.setAttribute("data-fullscreen", "0");
+        winEl.style.width = "96vw";
+        winEl.style.maxWidth = "1440px";
+        winEl.style.height = "";
+        winEl.style.maxHeight = "94vh";
+        winEl.style.borderRadius = "";
+        if (btn) btn.textContent = "⛶ Pantalla completa";
+      } else {
+        winEl.setAttribute("data-fullscreen", "1");
+        winEl.style.width = "100vw";
+        winEl.style.maxWidth = "100vw";
+        winEl.style.height = "100vh";
+        winEl.style.maxHeight = "100vh";
+        winEl.style.borderRadius = "0";
+        if (btn) btn.textContent = "🗗 Sortir pantalla completa";
+      }
     });
     document.getElementById("btn-open-catalog-modal")?.addEventListener("click", () => {
       document.getElementById("modal-catalog")?.classList.add("open");
+    });
+    document.getElementById("btn-open-lab-checklist")?.addEventListener("click", () => {
+      openLabChecklistModal();
+    });
+
+    // PANTALLA 6: SUB-PESTANYES I ALIMENTS CONCRETS PER ÀPAT (+ MANUAL)
+    document.getElementById("subtab-oral-diet")?.addEventListener("click", () => {
+      getActiveDay().oralSubtab = "diet";
+      saveState();
+      renderAll();
+    });
+    document.getElementById("subtab-oral-foods")?.addEventListener("click", () => {
+      getActiveDay().oralSubtab = "foods";
+      saveState();
+      renderAll();
+    });
+    document.getElementById("sel-oral-foods-mode")?.addEventListener("change", (e) => {
+      getActiveDay().oralFoodsMode = e.target.value || "foods_only";
+      saveState();
+      renderAll();
+    });
+    document.getElementById("btn-food-mode-catalog")?.addEventListener("click", () => {
+      document.getElementById("food-add-catalog-box").style.display = "block";
+      document.getElementById("food-add-manual-box").style.display = "none";
+      document.getElementById("btn-food-mode-catalog").className = "btn btn-sm btn-primary";
+      document.getElementById("btn-food-mode-manual").className = "btn btn-sm btn-outline";
+    });
+    document.getElementById("btn-food-mode-manual")?.addEventListener("click", () => {
+      document.getElementById("food-add-catalog-box").style.display = "none";
+      document.getElementById("food-add-manual-box").style.display = "block";
+      document.getElementById("btn-food-mode-catalog").className = "btn btn-sm btn-outline";
+      document.getElementById("btn-food-mode-manual").className = "btn btn-sm btn-primary";
+    });
+    document.getElementById("sel-food-item")?.addEventListener("change", updateFoodCatalogPreview);
+    document.getElementById("inp-food-qty")?.addEventListener("input", updateFoodCatalogPreview);
+    document.getElementById("btn-add-catalog-food")?.addEventListener("click", () => {
+      const d = getActiveDay();
+      const mealKey = document.getElementById("sel-food-meal")?.value || "lunch";
+      const foodId = document.getElementById("sel-food-item")?.value;
+      const qty = Math.max(0.25, Number(document.getElementById("inp-food-qty")?.value) || 1);
+      const prod = (window.HUMT_DATA.commonOralFoods || []).find((f) => f.id === foodId);
+      if (!prod) return;
+      if (!Array.isArray(d.oralCustomFoods)) d.oralCustomFoods = [];
+      d.oralCustomFoods.push({
+        id: "cf_" + Date.now() + "_" + Math.floor(Math.random() * 1000),
+        mealKey,
+        foodId: prod.id,
+        name: `${prod.name} (${prod.portion})`,
+        qty,
+        kcal: prod.kcal,
+        protein: prod.protein,
+        lipids: prod.lipids,
+        carbs: prod.carbs,
+        fiber: prod.fiber || 0,
+        isManual: false
+      });
+      d.oralActive = true;
+      d.oralEvaluated = true;
+      saveState();
+      renderAll();
+    });
+    document.getElementById("btn-add-manual-food")?.addEventListener("click", () => {
+      const d = getActiveDay();
+      const mealKey = document.getElementById("sel-manual-food-meal")?.value || "lunch";
+      const name = (document.getElementById("inp-manual-food-name")?.value || "").trim();
+      const kcal = Math.max(0, Number(document.getElementById("inp-manual-food-kcal")?.value) || 0);
+      const protein = Math.max(0, Number(document.getElementById("inp-manual-food-prot")?.value) || 0);
+      const lipids = Math.max(0, Number(document.getElementById("inp-manual-food-lip")?.value) || 0);
+      const carbsRaw = document.getElementById("inp-manual-food-carbs")?.value;
+      const carbs =
+        carbsRaw !== "" && carbsRaw !== undefined
+          ? Math.max(0, Number(carbsRaw) || 0)
+          : Math.max(0, Math.round(((kcal - protein * 4 - lipids * 9) / 4) * 10) / 10);
+      if (!name) {
+        alert("⚠️ Escriu el nom de l'aliment manual.");
+        return;
+      }
+      if (!Array.isArray(d.oralCustomFoods)) d.oralCustomFoods = [];
+      d.oralCustomFoods.push({
+        id: "cf_" + Date.now() + "_" + Math.floor(Math.random() * 1000),
+        mealKey,
+        foodId: "manual",
+        name,
+        qty: 1,
+        kcal,
+        protein,
+        lipids,
+        carbs,
+        fiber: 0,
+        isManual: true
+      });
+      document.getElementById("inp-manual-food-name").value = "";
+      document.getElementById("inp-manual-food-kcal").value = "";
+      document.getElementById("inp-manual-food-prot").value = "";
+      document.getElementById("inp-manual-food-lip").value = "";
+      document.getElementById("inp-manual-food-carbs").value = "";
+      d.oralActive = true;
+      d.oralEvaluated = true;
+      saveState();
+      renderAll();
     });
 
     const closeModalById = (id) => {
@@ -5614,6 +6061,324 @@ Respon ÚNICAMENT amb un objecte JSON vàlid amb aquest format exacte:
     document.getElementById("btn-print-report")?.addEventListener("click", () => window.print());
   }
 
+  // =========================================================================
+  // CHECKLIST SETMANAL D'ANALÍTICA DE CONTROL NUTRICIONAL I ORINA DE 24H
+  // =========================================================================
+  let checklistFilter = "pending"; // pending | all | ok
+  let checklistExpandedPatId = null;
+  let checklistSelectedDayIdxByPat = {};
+
+  function hasNutritionalLabOnDay(d) {
+    if (!d) return false;
+    return [
+      "labPhosphate",
+      "labAst",
+      "labAlt",
+      "labGgt",
+      "labFa",
+      "labTg",
+      "labIron",
+      "labFerritin",
+      "labTransferrin",
+      "labTsi",
+      "labVitD",
+      "labThiamine",
+      "labPcr",
+      "labAlbumin",
+      "labPrealbumin"
+    ].some((k) => numOrNull(d[k]) !== null);
+  }
+
+  function daysBetweenIso(fromIso, toIso) {
+    if (!fromIso || !toIso) return null;
+    const t1 = Date.parse(fromIso + "T12:00:00");
+    const t2 = Date.parse(toIso + "T12:00:00");
+    if (isNaN(t1) || isNaN(t2)) return null;
+    return Math.max(0, Math.round((t2 - t1) / 86400000));
+  }
+
+  function evaluatePatientLabChecklist(patient) {
+    const days = Array.isArray(patient.days) ? patient.days : [];
+    const today = todayLocalIso();
+    const latestDayDate = days.reduce((mx, d) => (d.date && d.date > mx ? d.date : mx), "") || today;
+    const refDate = latestDayDate > today ? latestDayDate : today;
+
+    let lastLabDate = null;
+    let lastLabDayNum = null;
+    let lastUrineDate = null;
+    let lastUrineDayNum = null;
+
+    days.forEach((d) => {
+      const dt = d.date || today;
+      if (hasNutritionalLabOnDay(d)) {
+        if (!lastLabDate || dt >= lastLabDate) {
+          lastLabDate = dt;
+          lastLabDayNum = d.dayNumber;
+        }
+      }
+      if (numOrNull(d.urea24hG) !== null) {
+        if (!lastUrineDate || dt >= lastUrineDate) {
+          lastUrineDate = dt;
+          lastUrineDayNum = d.dayNumber;
+        }
+      }
+    });
+
+    const daysSinceLab = lastLabDate ? daysBetweenIso(lastLabDate, refDate) : null;
+    const daysSinceUrine = lastUrineDate ? daysBetweenIso(lastUrineDate, refDate) : null;
+    const labPending = daysSinceLab === null || daysSinceLab >= 7;
+    const urinePending = daysSinceUrine === null || daysSinceUrine >= 7;
+    const anyPending = labPending || urinePending;
+
+    return {
+      patient,
+      totalDays: days.length,
+      lastLabDate,
+      lastLabDayNum,
+      daysSinceLab,
+      labPending,
+      lastUrineDate,
+      lastUrineDayNum,
+      daysSinceUrine,
+      urinePending,
+      anyPending
+    };
+  }
+
+  function updateLabChecklistBadge() {
+    const realPats = (state.patients || []).filter((p) => p.name || p.sex || p.age || p.nhcHash);
+    const pendingCount = realPats.filter((p) => evaluatePatientLabChecklist(p).anyPending).length;
+    const badge = document.getElementById("lab-checklist-badge");
+    if (badge) {
+      badge.textContent = String(pendingCount);
+      badge.style.display = pendingCount > 0 ? "inline-block" : "none";
+    }
+    const drawerBadge = document.getElementById("drawer-lab-checklist-badge");
+    if (drawerBadge) {
+      drawerBadge.innerHTML =
+        pendingCount > 0
+          ? `<span style="background:#dc2626; color:#fff; padding:1px 7px; border-radius:999px; font-size:11px; font-weight:800;">${pendingCount} pend.</span>`
+          : "✅";
+    }
+  }
+
+  function openLabChecklistModal() {
+    renderLabChecklistModal();
+    document.getElementById("modal-lab-checklist")?.classList.add("open");
+  }
+
+  function renderLabChecklistModal() {
+    const body = document.getElementById("lab-checklist-body");
+    if (!body) return;
+    const allEval = (state.patients || [])
+      .filter((p) => p.name || p.sex || p.age || p.nhcHash)
+      .map(evaluatePatientLabChecklist);
+
+    const pendingList = allEval.filter((x) => x.anyPending);
+    const okList = allEval.filter((x) => !x.anyPending);
+    const shown = checklistFilter === "pending" ? pendingList : checklistFilter === "ok" ? okList : allEval;
+
+    const fmtDateShort = (iso) => (iso && iso.length >= 10 ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : "—");
+    const vOrEmpty = (x) => (x === null || x === undefined ? "" : x);
+
+    body.innerHTML = `
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:12px;">
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+          <button type="button" class="btn btn-sm ${checklistFilter === "pending" ? "btn-primary" : "btn-outline"} chk-filter-btn" data-chk-filter="pending">⚠️ Pendents (${pendingList.length})</button>
+          <button type="button" class="btn btn-sm ${checklistFilter === "all" ? "btn-primary" : "btn-outline"} chk-filter-btn" data-chk-filter="all">📋 Tots els pacients (${allEval.length})</button>
+          <button type="button" class="btn btn-sm ${checklistFilter === "ok" ? "btn-primary" : "btn-outline"} chk-filter-btn" data-chk-filter="ok">✅ Al dia (${okList.length})</button>
+        </div>
+        <span style="font-size:11.5px; color:var(--text-muted); font-weight:600;">Control setmanal (&lt; 7 dies): analítica nutricional i urea orina 24h</span>
+      </div>
+
+      ${
+        shown.length === 0
+          ? `<div style="padding:20px; text-align:center; background:#fff; border:1px solid var(--border); border-radius:10px; color:#15803d; font-weight:700;">
+               ${checklistFilter === "pending" ? "🎉 Tots els pacients tenen l'analítica nutricional i l'orina de 24h al dia!" : "Cap pacient en aquesta vista."}
+             </div>`
+          : shown
+              .map((ev) => {
+                const p = ev.patient;
+                const code = p.study?.record_id || p.studyCode || "";
+                const days = p.days || [];
+                const defaultDayIdx =
+                  checklistSelectedDayIdxByPat[p.id] !== undefined && checklistSelectedDayIdxByPat[p.id] < days.length
+                    ? checklistSelectedDayIdxByPat[p.id]
+                    : Math.max(0, days.length - 1);
+                const selDay = days[defaultDayIdx] || days[0];
+                const isExpanded = checklistExpandedPatId === p.id;
+
+                const labBadge = ev.labPending
+                  ? `<span class="badge badge-danger">⚠️ Analítica nutricional: ${ev.lastLabDate ? `fa ${ev.daysSinceLab} dies (${fmtDateShort(ev.lastLabDate)})` : "CAP REGISTRADA"}</span>`
+                  : `<span class="badge badge-success">✅ Analítica: fa ${ev.daysSinceLab}d (${fmtDateShort(ev.lastLabDate)})</span>`;
+
+                const urineBadge = ev.urinePending
+                  ? `<span class="badge badge-danger">⚠️ Orina 24h: ${ev.lastUrineDate ? `fa ${ev.daysSinceUrine} dies (${fmtDateShort(ev.lastUrineDate)})` : "CAP REGISTRADA"}</span>`
+                  : `<span class="badge badge-success">✅ Orina 24h: fa ${ev.daysSinceUrine}d (${fmtDateShort(ev.lastUrineDate)})</span>`;
+
+                const inlineFormHtml =
+                  isExpanded && selDay
+                    ? `
+                    <div style="margin-top:10px; padding:12px; background:#f0fdfa; border:1.5px solid #5eead4; border-radius:10px;">
+                      <div style="font-size:12px; font-weight:800; color:#115e59; margin-bottom:8px;">
+                        ✏️ Entrada retrospectiva directa sobre: <strong>Dia ${selDay.dayNumber} · ${selDay.location === "PRE_UCI" ? "Pre-UCI" : selDay.location} (${fmtDateShort(selDay.date)})</strong>
+                      </div>
+                      <div class="form-grid" style="grid-template-columns:repeat(auto-fit, minmax(125px, 1fr)); gap:8px;">
+                        <div class="form-group" style="margin:0;"><label style="font-size:11px;">Urea Orina 24h (g)</label><input type="number" step="0.5" class="form-control form-control-sm chk-in" data-field="urea24hG" value="${vOrEmpty(selDay.urea24hG)}" placeholder="20"></div>
+                        <div class="form-group" style="margin:0;"><label style="font-size:11px;">Urea Sang (mg/dL)</label><input type="number" step="1" class="form-control form-control-sm chk-in" data-field="labUreaPlasma" value="${vOrEmpty(selDay.labUreaPlasma)}" placeholder="65"></div>
+                        <div class="form-group" style="margin:0;"><label style="font-size:11px;">Creatinina (mg/dL)</label><input type="number" step="0.05" class="form-control form-control-sm chk-in" data-field="labCreatinine" value="${vOrEmpty(selDay.labCreatinine)}" placeholder="0.8"></div>
+                        <div class="form-group" style="margin:0;"><label style="font-size:11px;">Fosfat (mg/dL)</label><input type="number" step="0.1" class="form-control form-control-sm chk-in" data-field="labPhosphate" value="${vOrEmpty(selDay.labPhosphate)}" placeholder="3.2"></div>
+                        <div class="form-group" style="margin:0;"><label style="font-size:11px;">AST (U/L)</label><input type="number" step="1" class="form-control form-control-sm chk-in" data-field="labAst" value="${vOrEmpty(selDay.labAst)}"></div>
+                        <div class="form-group" style="margin:0;"><label style="font-size:11px;">ALT (U/L)</label><input type="number" step="1" class="form-control form-control-sm chk-in" data-field="labAlt" value="${vOrEmpty(selDay.labAlt)}"></div>
+                        <div class="form-group" style="margin:0;"><label style="font-size:11px;">gGT (U/L)</label><input type="number" step="1" class="form-control form-control-sm chk-in" data-field="labGgt" value="${vOrEmpty(selDay.labGgt)}"></div>
+                        <div class="form-group" style="margin:0;"><label style="font-size:11px;">FA (U/L)</label><input type="number" step="1" class="form-control form-control-sm chk-in" data-field="labFa" value="${vOrEmpty(selDay.labFa)}"></div>
+                        <div class="form-group" style="margin:0;"><label style="font-size:11px;">Triglicèrids (mg/dL)</label><input type="number" step="5" class="form-control form-control-sm chk-in" data-field="labTg" value="${vOrEmpty(selDay.labTg)}"></div>
+                        <div class="form-group" style="margin:0;"><label style="font-size:11px;">PCR (mg/L)</label><input type="number" step="0.5" class="form-control form-control-sm chk-in" data-field="labPcr" value="${vOrEmpty(selDay.labPcr)}"></div>
+                        <div class="form-group" style="margin:0;"><label style="font-size:11px;">Albúmina (g/L)</label><input type="number" step="0.5" class="form-control form-control-sm chk-in" data-field="labAlbumin" value="${vOrEmpty(selDay.labAlbumin)}"></div>
+                        <div class="form-group" style="margin:0;"><label style="font-size:11px;">Prealbúmina (mg/dL)</label><input type="number" step="0.5" class="form-control form-control-sm chk-in" data-field="labPrealbumin" value="${vOrEmpty(selDay.labPrealbumin)}"></div>
+                        <div class="form-group" style="margin:0;"><label style="font-size:11px;">Ferro (µg/dL)</label><input type="number" step="1" class="form-control form-control-sm chk-in" data-field="labIron" value="${vOrEmpty(selDay.labIron)}"></div>
+                        <div class="form-group" style="margin:0;"><label style="font-size:11px;">Ferritina (ng/mL)</label><input type="number" step="5" class="form-control form-control-sm chk-in" data-field="labFerritin" value="${vOrEmpty(selDay.labFerritin)}"></div>
+                        <div class="form-group" style="margin:0;"><label style="font-size:11px;">Transferrina (mg/dL)</label><input type="number" step="5" class="form-control form-control-sm chk-in" data-field="labTransferrin" value="${vOrEmpty(selDay.labTransferrin)}"></div>
+                        <div class="form-group" style="margin:0;"><label style="font-size:11px;">IST (%)</label><input type="number" step="1" class="form-control form-control-sm chk-in" data-field="labTsi" value="${vOrEmpty(selDay.labTsi)}"></div>
+                        <div class="form-group" style="margin:0;"><label style="font-size:11px;">Vitamina D (ng/mL)</label><input type="number" step="1" class="form-control form-control-sm chk-in" data-field="labVitD" value="${vOrEmpty(selDay.labVitD)}"></div>
+                        <div class="form-group" style="margin:0;"><label style="font-size:11px;">Tiamina B1 (nmol/L)</label><input type="number" step="1" class="form-control form-control-sm chk-in" data-field="labThiamine" value="${vOrEmpty(selDay.labThiamine)}"></div>
+                      </div>
+                      <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:10px;">
+                        <button type="button" class="btn btn-sm btn-outline btn-chk-cancel">Tancar</button>
+                        <button type="button" class="btn btn-sm btn-primary btn-chk-save-inline" data-pat-id="${p.id}" data-day-idx="${defaultDayIdx}">💾 Desar valors al Dia ${selDay.dayNumber}</button>
+                      </div>
+                    </div>
+                  `
+                    : "";
+
+                return `
+                  <div style="background:#fff; border:1.5px solid ${ev.anyPending ? "#fca5a5" : "#86efac"}; border-radius:10px; padding:12px; margin-bottom:10px;">
+                    <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:8px;">
+                      <div>
+                        <div style="font-weight:800; font-size:14px; color:#0f172a;">
+                          ${code ? `<span class="badge badge-info" style="margin-right:4px;">${code}</span>` : ""}
+                          ${p.name || "Pacient sense nom"}
+                          <span style="font-size:11.5px; color:var(--text-muted); font-weight:600; margin-left:6px;">(${ev.totalDays} dies registrats)</span>
+                        </div>
+                        <div style="display:flex; flex-wrap:wrap; gap:6px; margin-top:6px;">
+                          ${labBadge}
+                          ${urineBadge}
+                        </div>
+                      </div>
+                      <label style="display:inline-flex; align-items:center; gap:5px; font-size:11.5px; font-weight:700; color:#475569; cursor:pointer; background:#f8fafc; padding:4px 8px; border-radius:6px; border:1px solid #cbd5e1;">
+                        <input type="checkbox" class="chk-requested-toggle" data-pat-id="${p.id}" ${p.labChecklistRequested ? "checked" : ""}>
+                        📌 Sol·licitada / revisada
+                      </label>
+                    </div>
+
+                    <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-top:10px; padding-top:8px; border-top:1px dashed #e2e8f0;">
+                      <label style="font-size:11.5px; font-weight:700; color:#475569;">Dia retrospectiu:</label>
+                      <select class="form-control form-control-sm chk-day-select" data-pat-id="${p.id}" style="width:auto; min-width:190px; font-weight:700;">
+                        ${days
+                          .map(
+                            (dObj, idx) =>
+                              `<option value="${idx}" ${idx === defaultDayIdx ? "selected" : ""}>Dia ${dObj.dayNumber} · ${dObj.location === "PRE_UCI" ? "Pre-UCI" : dObj.location} (${fmtDateShort(dObj.date)})</option>`
+                          )
+                          .join("")}
+                      </select>
+                      <button type="button" class="btn btn-sm btn-primary btn-chk-toggle-inline" data-pat-id="${p.id}">
+                        ${isExpanded ? "▲ Amagar formulari" : "✏️ Introduir valors aquí"}
+                      </button>
+                      <button type="button" class="btn btn-sm btn-outline btn-chk-open-s9" data-pat-id="${p.id}">
+                        🧪 Obrir Pas 9B
+                      </button>
+                    </div>
+                    ${inlineFormHtml}
+                  </div>
+                `;
+              })
+              .join("")
+      }
+    `;
+
+    body.querySelectorAll(".chk-filter-btn").forEach((b) => {
+      b.addEventListener("click", () => {
+        checklistFilter = b.getAttribute("data-chk-filter") || "pending";
+        renderLabChecklistModal();
+      });
+    });
+
+    body.querySelectorAll(".chk-requested-toggle").forEach((cb) => {
+      cb.addEventListener("change", () => {
+        const pid = cb.getAttribute("data-pat-id");
+        const pat = state.patients.find((x) => x.id === pid);
+        if (pat) {
+          pat.labChecklistRequested = cb.checked;
+          pat.updatedAt = new Date().toISOString();
+          saveState();
+        }
+      });
+    });
+
+    body.querySelectorAll(".chk-day-select").forEach((sel) => {
+      sel.addEventListener("change", () => {
+        const pid = sel.getAttribute("data-pat-id");
+        checklistSelectedDayIdxByPat[pid] = Number(sel.value) || 0;
+        if (checklistExpandedPatId === pid) renderLabChecklistModal();
+      });
+    });
+
+    body.querySelectorAll(".btn-chk-toggle-inline").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const pid = btn.getAttribute("data-pat-id");
+        checklistExpandedPatId = checklistExpandedPatId === pid ? null : pid;
+        renderLabChecklistModal();
+      });
+    });
+
+    body.querySelectorAll(".btn-chk-cancel").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        checklistExpandedPatId = null;
+        renderLabChecklistModal();
+      });
+    });
+
+    body.querySelectorAll(".btn-chk-save-inline").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const pid = btn.getAttribute("data-pat-id");
+        const dIdx = Number(btn.getAttribute("data-day-idx"));
+        const pat = state.patients.find((x) => x.id === pid);
+        const targetDay = pat && pat.days && pat.days[dIdx];
+        if (!targetDay) return;
+        const container = btn.closest("div").parentElement;
+        container.querySelectorAll(".chk-in").forEach((inp) => {
+          const f = inp.getAttribute("data-field");
+          if (f) targetDay[f] = numOrNull(inp.value);
+        });
+        targetDay.monitoringVisited = true;
+        targetDay.updatedAt = new Date().toISOString();
+        pat.updatedAt = targetDay.updatedAt;
+        checklistExpandedPatId = null;
+        saveState();
+        renderAll();
+        renderLabChecklistModal();
+      });
+    });
+
+    body.querySelectorAll(".btn-chk-open-s9").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const pid = btn.getAttribute("data-pat-id");
+        const pat = state.patients.find((x) => x.id === pid);
+        if (!pat) return;
+        const dIdx = checklistSelectedDayIdxByPat[pid] !== undefined ? checklistSelectedDayIdxByPat[pid] : Math.max(0, (pat.days || []).length - 1);
+        state.currentPatientId = pat.id;
+        pat.activeDayIndex = Math.min(Math.max(0, dIdx), Math.max(0, (pat.days || []).length - 1));
+        const d = getActiveDay(pat);
+        d.monitoringSubtab = "metabolic";
+        d.objectivesCompleted = true;
+        d.currentScreen = 9;
+        document.getElementById("modal-lab-checklist")?.classList.remove("open");
+        saveState();
+        renderAll();
+      });
+    });
+  }
+
   window.PHOENIX_APP = {
     getState: () => state,
     getActivePatient,
@@ -5623,7 +6388,8 @@ Respon ÚNICAMENT amb un objecte JSON vàlid amb aquest format exacte:
     renderAll,
     goToScreen,
     createPreviousDay,
-    exportPatientToRedcapCsv
+    exportPatientToRedcapCsv,
+    openLabChecklistModal
   };
 
   document.addEventListener("DOMContentLoaded", () => {
