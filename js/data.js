@@ -614,6 +614,52 @@ window.HUMT_DATA = {
     { name: "INTOLERANCIA A LA FRUCTOSA", group: "Grup 10 · Al·lèrgies i Intoleràncies", kcal: 1524.0, protein: 73.0, lipids: 52.4, carbs: 188.0, fiber: 14.3, na_mg: 1666, k_mg: 2776, indication: "Intolerància a la fructosa i/o sorbitol.", menu: "Exempta de fruites riques en fructosa, mel, melmelades amb fructosa i sucs comercials." }
   ],
 
+  // 3B. Aliments Concrets Habituals per Àpat (Valors orientatius per ració estàndard hospitalària)
+  commonOralFoods: [
+    // Làctics i Postres
+    { id: "iogurt_nat", group: "Làctics i Postres", name: "Iogurt natural", portion: "1 u. (125 g)", kcal: 78, protein: 4.5, lipids: 3.5, carbs: 6.5, fiber: 0 },
+    { id: "iogurt_0", group: "Làctics i Postres", name: "Iogurt desnatat / 0%", portion: "1 u. (125 g)", kcal: 52, protein: 5.2, lipids: 0.2, carbs: 7.0, fiber: 0 },
+    { id: "iogurt_prot", group: "Làctics i Postres", name: "Iogurt grec / proteic", portion: "1 u. (125 g)", kcal: 135, protein: 10.0, lipids: 6.5, carbs: 8.0, fiber: 0 },
+    { id: "formatge_fresc", group: "Làctics i Postres", name: "Formatge fresc / mató", portion: "1 terrina (75 g)", kcal: 90, protein: 8.5, lipids: 4.5, carbs: 3.0, fiber: 0 },
+    { id: "llet_sencera", group: "Làctics i Postres", name: "Llet sencera", portion: "1 got (200 ml)", kcal: 126, protein: 6.4, lipids: 7.0, carbs: 9.4, fiber: 0 },
+    { id: "llet_semi", group: "Làctics i Postres", name: "Llet semidesnatada", portion: "1 got (200 ml)", kcal: 92, protein: 6.6, lipids: 3.2, carbs: 9.6, fiber: 0 },
+    { id: "cafe_llet", group: "Làctics i Postres", name: "Cafè amb llet", portion: "1 tassa (200 ml)", kcal: 85, protein: 5.2, lipids: 3.0, carbs: 8.5, fiber: 0 },
+    { id: "flam_natilles", group: "Làctics i Postres", name: "Flam d'ou / Natilles", portion: "1 u. (110 g)", kcal: 145, protein: 4.5, lipids: 4.2, carbs: 22.0, fiber: 0 },
+    { id: "compota", group: "Làctics i Postres", name: "Compota de poma / fruita triturada", portion: "1 terrina (120 g)", kcal: 85, protein: 0.4, lipids: 0.2, carbs: 20.0, fiber: 1.8 },
+    { id: "gelatina", group: "Làctics i Postres", name: "Gelatina", portion: "1 u. (100 g)", kcal: 60, protein: 1.5, lipids: 0.0, carbs: 13.5, fiber: 0 },
+
+    // Brous, Sopes, Purés i Begudes
+    { id: "brou_caldo", group: "Brous, Sopes i Begudes", name: "Brou / Caldo (pollastre o verdures)", portion: "1 bol (250 ml)", kcal: 30, protein: 2.5, lipids: 1.0, carbs: 2.5, fiber: 0 },
+    { id: "sopa_fideus", group: "Brous, Sopes i Begudes", name: "Sopa de fideus / pasta", portion: "1 plat (250 ml)", kcal: 115, protein: 4.0, lipids: 2.0, carbs: 20.0, fiber: 0.8 },
+    { id: "crema_verdures", group: "Brous, Sopes i Begudes", name: "Crema / Puré de verdures", portion: "1 plat (250 ml)", kcal: 130, protein: 3.5, lipids: 5.5, carbs: 16.5, fiber: 3.5 },
+    { id: "pure_patata", group: "Brous, Sopes i Begudes", name: "Puré de patata", portion: "1 ració (200 g)", kcal: 165, protein: 3.5, lipids: 5.0, carbs: 26.5, fiber: 2.2 },
+    { id: "suc_fruita", group: "Brous, Sopes i Begudes", name: "Suc de taronja / fruita", portion: "1 got / brick (200 ml)", kcal: 90, protein: 1.2, lipids: 0.2, carbs: 20.5, fiber: 0.4 },
+    { id: "infusio_sucre", group: "Brous, Sopes i Begudes", name: "Infusió / Te amb sucre", portion: "1 tassa (200 ml)", kcal: 20, protein: 0.0, lipids: 0.0, carbs: 5.0, fiber: 0 },
+
+    // Ous, Carns, Peixos i Proteïnes
+    { id: "truita_1ou", group: "Ous, Carns i Peixos", name: "Truita francesa (1 ou)", portion: "1 u.", kcal: 115, protein: 7.5, lipids: 8.5, carbs: 0.8, fiber: 0 },
+    { id: "truita_2ous", group: "Ous, Carns i Peixos", name: "Truita francesa (2 ous)", portion: "1 u.", kcal: 210, protein: 14.5, lipids: 15.5, carbs: 1.5, fiber: 0 },
+    { id: "truita_patates", group: "Ous, Carns i Peixos", name: "Truita de patates", portion: "1 ració (120 g)", kcal: 235, protein: 9.0, lipids: 13.5, carbs: 18.5, fiber: 1.2 },
+    { id: "ou_bullit", group: "Ous, Carns i Peixos", name: "Ou bullit / passat per aigua", portion: "1 u.", kcal: 78, protein: 6.5, lipids: 5.5, carbs: 0.6, fiber: 0 },
+    { id: "pollastre_planxa", group: "Ous, Carns i Peixos", name: "Pit de pollastre / gall dindi", portion: "1 filet (100 g)", kcal: 155, protein: 24.0, lipids: 6.0, carbs: 0.0, fiber: 0 },
+    { id: "peix_blanc", group: "Ous, Carns i Peixos", name: "Peix blanc (lluç / llenguado)", portion: "1 ració (120 g)", kcal: 135, protein: 21.5, lipids: 5.0, carbs: 0.0, fiber: 0 },
+    { id: "peix_blau", group: "Ous, Carns i Peixos", name: "Peix blau (salmó / tonyina)", portion: "1 ració (120 g)", kcal: 230, protein: 24.0, lipids: 14.5, carbs: 0.0, fiber: 0 },
+    { id: "carn_magra", group: "Ous, Carns i Peixos", name: "Vedella / carn magra planxa", portion: "1 filet (100 g)", kcal: 185, protein: 24.0, lipids: 9.5, carbs: 0.0, fiber: 0 },
+    { id: "pernil_dolc", group: "Ous, Carns i Peixos", name: "Pernil dolç / gall dindi cuit", portion: "2 talls (50 g)", kcal: 60, protein: 9.5, lipids: 2.0, carbs: 1.0, fiber: 0 },
+    { id: "formatge_curat", group: "Ous, Carns i Peixos", name: "Formatge semicurat / curat", portion: "1 tall (30 g)", kcal: 115, protein: 7.5, lipids: 9.2, carbs: 0.5, fiber: 0 },
+    { id: "turmix_proteic", group: "Ous, Carns i Peixos", name: "Triturat / Túrmix proteic (carn/peix)", portion: "1 plat (250 g)", kcal: 260, protein: 16.5, lipids: 10.0, carbs: 25.0, fiber: 3.0 },
+
+    // Pa, Cereals, Fruita i Greixos
+    { id: "pa_llesca", group: "Pa, Cereals i Fruita", name: "Pa / Pa torrat / Biscotes", portion: "1 ració (40 g)", kcal: 105, protein: 3.5, lipids: 0.8, carbs: 21.0, fiber: 1.2 },
+    { id: "mini_entrepa", group: "Pa, Cereals i Fruita", name: "Mini entrepà (pernil o formatge)", portion: "1 u.", kcal: 210, protein: 11.5, lipids: 7.0, carbs: 25.0, fiber: 1.4 },
+    { id: "galetes_maria", group: "Pa, Cereals i Fruita", name: "Galetes tipus Maria", portion: "4 u. (25 g)", kcal: 110, protein: 1.8, lipids: 3.2, carbs: 18.5, fiber: 0.7 },
+    { id: "magdalena", group: "Pa, Cereals i Fruita", name: "Magdalena / brioix petit", portion: "1 u. (45 g)", kcal: 175, protein: 3.0, lipids: 7.5, carbs: 24.0, fiber: 0.6 },
+    { id: "arros_pasta", group: "Pa, Cereals i Fruita", name: "Arròs bullit / Pasta cuita", portion: "1 ració (150 g)", kcal: 195, protein: 4.5, lipids: 1.5, carbs: 40.0, fiber: 1.5 },
+    { id: "llegums", group: "Pa, Cereals i Fruita", name: "Llegums cuits (llenties / cigrons)", portion: "1 plat (150 g)", kcal: 180, protein: 11.5, lipids: 2.5, carbs: 27.0, fiber: 6.5 },
+    { id: "fruita_peca", group: "Pa, Cereals i Fruita", name: "Fruita fresca (poma / pera / plàtan)", portion: "1 peça (150 g)", kcal: 80, protein: 1.0, lipids: 0.3, carbs: 18.5, fiber: 3.0 },
+    { id: "oli_oliva", group: "Pa, Cereals i Fruita", name: "Oli d'oliva verge (enriquir)", portion: "1 cullerada (10 ml)", kcal: 90, protein: 0.0, lipids: 10.0, carbs: 0.0, fiber: 0 }
+  ],
+
   // 4. Protocol Clínic HUMT
   protocolGuides: [
     {
@@ -623,7 +669,7 @@ window.HUMT_DATA = {
         { label: "Fase Aguda Precoç (Dies 1-2 UCI)", detail: "Catabolisme intens. Objectiu progressiu: 15-20 kcal/kg/dia i 1.0-1.3 g proteïna/kg/dia. Comptabilitzar SEMPRE aports no nutricionals (Propofol, SG, Citrat)." },
         { label: "Fase d'Estabilització / Post-aguda (Dies 3-7 UCI)", detail: "Objectiu: 20-25 kcal/kg/dia i 1.3-1.5 g proteïna/kg/dia (fins a 1.8 g/kg en TRRC o politrauma). Calorimetria indirecta com a gold standard." },
         { label: "Fase Anabòlica / Recuperació i Seguiment a Planta", detail: "Resolució de la fase catabòlica. Objectiu: 25-30 kcal/kg/dia i 1.5-2.0 g proteïna/kg/dia per recuperar massa muscular." },
-        { label: "Pes de Treball (Obesitat IMC > 30)", detail: "Si IMC ≤ 30 kg/m²: usar Pes Actual. Si IMC > 30 kg/m²: usar Pes Ajustat = Pes Ideal + 0.25 × (Pes Actual - Pes Ideal)." }
+        { label: "Pes de Treball (Obesitat IMC > 30)", detail: "Si IMC ≤ 30 kg/m²: usar Pes a l'ingrés. Si IMC > 30 kg/m²: usar Pes Ajustat = Pes Ideal + 0.25 × (Pes a l'ingrés - Pes Ideal)." }
       ]
     },
     {
