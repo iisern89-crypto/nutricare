@@ -32,6 +32,9 @@
         }
       });
     }
+    if (window.PHOENIX_APP?.computeCharlsonAndCfs) {
+      window.PHOENIX_APP.computeCharlsonAndCfs(patient);
+    }
 
     if (day) {
       if (!day.study || typeof day.study !== "object") {
@@ -235,6 +238,7 @@
             ["10", "Immunosupressió"],
             ["11", "Cap"]
           ])}
+          <div id="study-charlson-cfs-calc" style="margin-top:12px;"></div>
         </div>
 
         <div style="background:#fff; border:1px solid var(--border); border-radius:10px; padding:12px; margin-bottom:12px;">
@@ -475,12 +479,22 @@
           d.study[key.slice(4)] = val;
         } else {
           s[key] = val;
+          if (key === "charlson_index") p._manualCharlsonValue = val !== "";
+          if (key === "cfs_fragilitat") p._manualCfsValue = val !== "";
           if (key === "bia_ing_asmi" && val !== "") p.ewgsopAsmi = Number(val);
           if (key === "panxell_ingres_cm" && val !== "") p.ewgsopCalfCm = Number(val);
         }
         window.PHOENIX_APP.saveState();
       });
     });
+
+    const studyCalcBox = document.getElementById("study-charlson-cfs-calc");
+    if (studyCalcBox && window.PHOENIX_APP?.renderCharlsonCfsWidget) {
+      window.PHOENIX_APP.renderCharlsonCfsWidget(studyCalcBox, p, () => {
+        window.PHOENIX_APP.renderAll();
+        renderStudyModal();
+      });
+    }
 
     const bindCheckList = (cls, targetObj) => {
       body.querySelectorAll("." + cls).forEach((chk) => {
