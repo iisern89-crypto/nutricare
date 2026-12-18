@@ -547,6 +547,10 @@
     });
 
     // Accions dins del menú lateral
+    document.getElementById("drawer-btn-lab-checklist")?.addEventListener("click", () => {
+      closeDrawer();
+      window.PHOENIX_APP?.openLabChecklistModal?.();
+    });
     document.getElementById("drawer-btn-study")?.addEventListener("click", () => {
       closeDrawer();
       window.PHOENIX_STUDY?.openStudyModal?.();
