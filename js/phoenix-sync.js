@@ -147,16 +147,253 @@
     } catch (e) {}
   }
 
-  function rememberLocalPii(recordId, name, nhc) {
+  function isPlaceholderPatientName(name) {
+    if (!name || typeof name !== "string") return true;
+    const t = name.trim();
+    return !t || /^Pacient\s+PHX-\d+/i.test(t) || /^Pacient\s+\d+/i.test(t) || /^Nou\s+Malalt$/i.test(t);
+  }
+
+  function rememberLocalPii(recordId, name, nhc, nhcHash) {
     if (!recordId) return;
-    const isPlaceholder = !name || /^Pacient\s+PHX-\d+/i.test(name.trim()) || /^Pacient\s+\d+/i.test(name.trim());
+    const isPlaceholder = isPlaceholderPatientName(name);
     if (isPlaceholder && !nhc) return;
     const vault = getLocalPiiVault();
+    const prev = vault[recordId] || {};
+    const cleanNhc = nhc ? String(nhc).trim() : prev.nhc || "";
+    const cleanHash = nhcHash || prev.nhcHash || (cleanNhc ? computeNhcHash(cleanNhc) : "");
     vault[recordId] = {
-      name: isPlaceholder ? vault[recordId]?.name || "" : name.trim(),
-      nhc: nhc ? String(nhc).trim() : vault[recordId]?.nhc || ""
+      name: isPlaceholder ? prev.name || "" : name.trim(),
+      nhc: cleanNhc,
+      nhcHash: cleanHash
     };
     saveLocalPiiVault(vault);
+  }
+
+  function findVaultEntry(vault, code, nhcHash) {
+    if (!vault || typeof vault !== "object") return null;
+    if (code && vault[code]) return vault[code];
+    if (nhcHash) {
+      const entries = Object.values(vault);
+      for (let i = 0; i < entries.length; i++) {
+        const e = entries[i];
+        if (!e || typeof e !== "object") continue;
+        if (e.nhcHash && e.nhcHash === nhcHash) return e;
+        if (e.nhc && computeNhcHash(e.nhc) === nhcHash) return e;
+      }
+    }
+    return null;
+  }
+
+  // =========================================================================
+  // 2B. EXPORTACIÓ / IMPORTACIÓ XIFRADA (AES-256-GCM + PBKDF2) DE CLAUS LOCALS
+  // =========================================================================
+  function bytesToBase64(bytes) {
+    let bin = "";
+    const chunk = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunk) {
+      bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+    }
+    return btoa(bin);
+  }
+
+  function base64ToBytes(b64) {
+    const bin = atob(String(b64 || "").trim());
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+
+  async function deriveAesKeyFromPassword(password, saltBytes, iterations) {
+    if (!window.crypto || !window.crypto.subtle) {
+      throw new Error("Aquest navegador no suporta xifratge Web Crypto (requereix HTTPS).");
+    }
+    const enc = new TextEncoder();
+    const baseKey = await window.crypto.subtle.importKey("raw", enc.encode(password), "PBKDF2", false, ["deriveKey"]);
+    return window.crypto.subtle.deriveKey(
+      { name: "PBKDF2", salt: saltBytes, iterations: iterations || 150000, hash: "SHA-256" },
+      baseKey,
+      { name: "AES-GCM", length: 256 },
+      false,
+      ["encrypt", "decrypt"]
+    );
+  }
+
+  async function encryptPiiKeysPayload(plainObj, password) {
+    const iterations = 150000;
+    const salt = window.crypto.getRandomValues(new Uint8Array(16));
+    const iv = window.crypto.getRandomValues(new Uint8Array(12));
+    const key = await deriveAesKeyFromPassword(password, salt, iterations);
+    const encBytes = new TextEncoder().encode(JSON.stringify(plainObj));
+    const cipherBuf = await window.crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, encBytes);
+    const keysCount = plainObj && plainObj.keys ? Object.keys(plainObj.keys).length : 0;
+    return {
+      format: "PHOENIX_ICU_PII_KEYS_ENC_V1",
+      alg: "AES-256-GCM",
+      kdf: "PBKDF2-SHA256",
+      iterations,
+      exportedAt: new Date().toISOString(),
+      entryCount: keysCount,
+      saltB64: bytesToBase64(salt),
+      ivB64: bytesToBase64(iv),
+      ciphertextB64: bytesToBase64(new Uint8Array(cipherBuf))
+    };
+  }
+
+  async function decryptPiiKeysPayload(pkgObj, password) {
+    if (!pkgObj || pkgObj.format !== "PHOENIX_ICU_PII_KEYS_ENC_V1") {
+      throw new Error("Aquest fitxer no és una taula de claus locals de Phoenix-ICU (.phoenix-keys.json).");
+    }
+    const salt = base64ToBytes(pkgObj.saltB64);
+    const iv = base64ToBytes(pkgObj.ivB64);
+    const cipherBytes = base64ToBytes(pkgObj.ciphertextB64);
+    const iterations = Number(pkgObj.iterations) || 150000;
+    const key = await deriveAesKeyFromPassword(password, salt, iterations);
+    let plainBuf;
+    try {
+      plainBuf = await window.crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, cipherBytes);
+    } catch (e) {
+      throw new Error("Contrasenya incorrecta o fitxer malmès.");
+    }
+    const plainText = new TextDecoder().decode(new Uint8Array(plainBuf));
+    const parsed = JSON.parse(plainText);
+    if (!parsed || typeof parsed.keys !== "object") {
+      throw new Error("Contingut de claus invàlid.");
+    }
+    return parsed;
+  }
+
+  function collectLocalPiiKeysMap() {
+    const out = {};
+    const vault = getLocalPiiVault();
+    Object.entries(vault).forEach(([code, entry]) => {
+      if (!code || !entry || typeof entry !== "object") return;
+      const cleanName = isPlaceholderPatientName(entry.name) ? "" : String(entry.name).trim();
+      const cleanNhc = entry.nhc ? String(entry.nhc).trim() : "";
+      if (!cleanName && !cleanNhc) return;
+      out[code.toUpperCase()] = {
+        name: cleanName,
+        nhc: cleanNhc,
+        nhcHash: entry.nhcHash || (cleanNhc ? computeNhcHash(cleanNhc) : "")
+      };
+    });
+
+    if (window.PHOENIX_APP) {
+      const locals = window.PHOENIX_APP.getState().patients || [];
+      locals.forEach((p) => {
+        if (!p) return;
+        const cleanName = isPlaceholderPatientName(p.name) ? "" : String(p.name).trim();
+        const cleanNhc = p.nhc ? String(p.nhc).trim() : "";
+        if (!cleanName && !cleanNhc) return;
+        const code = ensurePatientSyncMeta(p, locals).toUpperCase();
+        const prev = out[code] || {};
+        const finalNhc = cleanNhc || prev.nhc || "";
+        out[code] = {
+          name: cleanName || prev.name || "",
+          nhc: finalNhc,
+          nhcHash: p.nhcHash || prev.nhcHash || (finalNhc ? computeNhcHash(finalNhc) : "")
+        };
+      });
+    }
+    return out;
+  }
+
+  async function exportEncryptedPiiKeysFile(password) {
+    const pwd = String(password || "");
+    if (pwd.length < 6) {
+      throw new Error("La contrasenya ha de tenir almenys 6 caràcters.");
+    }
+    const keysMap = collectLocalPiiKeysMap();
+    const count = Object.keys(keysMap).length;
+    if (count === 0) {
+      throw new Error("No hi ha cap pacient amb Nom o NHC guardat localment en aquest dispositiu.");
+    }
+    const encPkg = await encryptPiiKeysPayload({ version: 1, keys: keysMap }, pwd);
+    const blob = new Blob([JSON.stringify(encPkg, null, 2)], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `Phoenix_ICU_Claus_Locals_${new Date().toISOString().slice(0, 10)}.phoenix-keys.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    return { count };
+  }
+
+  async function importEncryptedPiiKeysFile(file, password) {
+    if (!file) throw new Error("Cap fitxer seleccionat.");
+    const pwd = String(password || "");
+    if (!pwd) throw new Error("Introdueix la contrasenya per desxifrar el fitxer.");
+
+    const rawText = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = (ev) => resolve(String(ev.target.result || ""));
+      reader.onerror = () => reject(new Error("No s'ha pogut llegir el fitxer."));
+      reader.readAsText(file);
+    });
+
+    let pkg;
+    try {
+      pkg = JSON.parse(rawText);
+    } catch (e) {
+      throw new Error("El fitxer no és un JSON vàlid.");
+    }
+
+    const decrypted = await decryptPiiKeysPayload(pkg, pwd);
+    const incomingKeys = decrypted.keys || {};
+    const vault = getLocalPiiVault();
+    let importedKeys = 0;
+
+    Object.entries(incomingKeys).forEach(([rawCode, entry]) => {
+      if (!rawCode || !entry || typeof entry !== "object") return;
+      const code = String(rawCode).trim().toUpperCase();
+      const cleanName = isPlaceholderPatientName(entry.name) ? "" : String(entry.name).trim();
+      const cleanNhc = entry.nhc ? String(entry.nhc).trim() : "";
+      if (!cleanName && !cleanNhc) return;
+      const prev = vault[code] || {};
+      const finalNhc = cleanNhc || prev.nhc || "";
+      vault[code] = {
+        name: cleanName || prev.name || "",
+        nhc: finalNhc,
+        nhcHash: entry.nhcHash || prev.nhcHash || (finalNhc ? computeNhcHash(finalNhc) : "")
+      };
+      importedKeys++;
+    });
+    saveLocalPiiVault(vault);
+
+    let updatedPatients = 0;
+    if (window.PHOENIX_APP) {
+      const st = window.PHOENIX_APP.getState();
+      const locals = st.patients || [];
+      locals.forEach((p) => {
+        const code = (p.study?.record_id || p.studyCode || "").trim().toUpperCase();
+        const match = findVaultEntry(vault, code, p.nhcHash);
+        if (!match) return;
+        let changed = false;
+        if (match.name && (isPlaceholderPatientName(p.name) || p.name !== match.name)) {
+          p.name = match.name;
+          changed = true;
+        }
+        if (match.nhc && p.nhc !== match.nhc) {
+          p.nhc = match.nhc;
+          changed = true;
+        }
+        if (match.nhcHash && !p.nhcHash) {
+          p.nhcHash = match.nhcHash;
+        }
+        if (changed) {
+          p.patientInfoCompleted = Boolean(p.name && p.sex && p.age > 0);
+          updatedPatients++;
+        }
+      });
+      window.PHOENIX_APP.saveState();
+      window.PHOENIX_APP.renderAll();
+
+      // Si Firebase està actiu i online, baixem/fusionem per identificar també qualsevol pacient pendent del núvol
+      const cfg = getSyncConfig();
+      if (cfg.enabled && cfg.projectId && cfg.apiKey && navigator.onLine) {
+        await syncWithFirebaseNow(true);
+      }
+    }
+
+    return { importedKeys, updatedPatients };
   }
 
   // =========================================================================
@@ -311,15 +548,17 @@
 
     // Preservar nom i NHC locals (mai sobreescriure amb "Pacient PHX-001" del núvol)
     const vault = getLocalPiiVault();
+    const targetHash = localP.nhcHash || incP.nhcHash || "";
+    const vaultHit = findVaultEntry(vault, canonicalCode, targetHash);
     const localName =
-      localP.name && !/^Pacient\s+PHX-\d+/i.test(localP.name)
+      localP.name && !isPlaceholderPatientName(localP.name)
         ? localP.name
-        : vault[canonicalCode]?.name || `Pacient ${canonicalCode}`;
-    const localNhc = localP.nhc || vault[canonicalCode]?.nhc || "";
+        : vaultHit?.name || `Pacient ${canonicalCode}`;
+    const localNhc = localP.nhc || vaultHit?.nhc || "";
     merged.id = localP.id || incP.id || "pac-" + Date.now();
     merged.name = localName;
     merged.nhc = localNhc;
-    merged.nhcHash = localP.nhcHash || incP.nhcHash || computeNhcHash(localNhc);
+    merged.nhcHash = targetHash || computeNhcHash(localNhc);
     merged.studyCode = canonicalCode;
 
     // Omplir camps buits des de l'altre registre
@@ -510,13 +749,14 @@
       } else {
         const vault = getLocalPiiVault();
         const code = incCode || nextRecordId(locals);
+        const vaultHit = findVaultEntry(vault, code, incHash);
         const clone = JSON.parse(JSON.stringify(inc));
         clone.id = "pac-" + Date.now() + "-" + Math.floor(Math.random() * 10000);
         clone.studyCode = code;
         if (!clone.study) clone.study = {};
         clone.study.record_id = code;
-        clone.name = vault[code]?.name || `Pacient ${code}`;
-        clone.nhc = vault[code]?.nhc || "";
+        clone.name = vaultHit?.name || `Pacient ${code}`;
+        clone.nhc = vaultHit?.nhc || "";
         clone.patientInfoCompleted = Boolean(clone.name && clone.sex && clone.age > 0);
         clone.admissionCompleted = Boolean(clone.heightCm && clone.admissionWeightKg);
         locals.push(clone);
@@ -936,6 +1176,30 @@
           </button>
         </div>
 
+        <div style="background:#fffbeb; border:1.5px solid #fcd34d; border-radius:10px; padding:12px; margin-bottom:12px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:6px;">
+            <div style="font-weight:800; font-size:13px; color:#92400e;">🔐 Taula de Claus Locals (PHX ↔ Nom / NHC · Xifrat AES-256)</div>
+            <span class="badge" style="background:#fef3c7; color:#92400e; border:1px solid #f59e0b;">${Object.keys(collectLocalPiiKeysMap()).length} pacients identificats aquí</span>
+          </div>
+          <div style="font-size:12px; color:#78350f; margin-bottom:10px; line-height:1.45;">
+            Per compartir els <strong>Noms i NHC</strong> amb un altre dispositiu autoritzat de l'hospital sense pujar-los mai al núvol. El fitxer queda <strong>xifrat amb AES-256</strong> i la contrasenya que triïs; passa'l només per carpeta interna HUMT, AirDrop o USB.
+          </div>
+          <div style="display:flex; gap:6px; align-items:center; margin-bottom:8px;">
+            <input type="password" id="inp-pii-keys-pass" class="form-control form-control-sm" placeholder="Contrasenya de xifrat (mín. 6 caràcters)" autocomplete="new-password" style="flex:1;">
+            <button type="button" class="btn btn-sm btn-outline" id="btn-toggle-pii-pass" title="Mostrar / amagar contrasenya" style="padding:4px 8px;">👁️</button>
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="button" class="btn btn-sm btn-primary" id="btn-export-pii-keys" style="flex:1; justify-content:center; background:#b45309; border-color:#b45309;">
+              🔐 Exportar claus xifrades
+            </button>
+            <button type="button" class="btn btn-sm btn-outline" id="btn-import-pii-keys" style="flex:1; justify-content:center; background:#fff; border-color:#d97706; color:#92400e;">
+              🔓 Importar claus xifrades
+            </button>
+            <input type="file" id="inp-import-pii-keys-file" accept=".json,.phoenix-keys.json" style="display:none;">
+          </div>
+          <div id="pii-keys-status-msg" style="font-size:12px; margin-top:8px; display:none; padding:7px 10px; border-radius:6px; font-weight:700;"></div>
+        </div>
+
         <div style="background:#fff; border:1px solid #cbd5e1; border-radius:10px; padding:12px;">
           <div style="font-weight:800; font-size:13px; color:#0f172a; margin-bottom:6px;">📁 Canal 2 · Fitxer Compartit (.phoenix.json · Carpeta Xarxa / SharePoint)</div>
           <div style="font-size:12px; color:#475569; margin-bottom:10px;">
@@ -959,6 +1223,64 @@
       document.getElementById("btn-sync-export-file")?.addEventListener("click", exportSyncPackageFile);
       document.getElementById("inp-sync-import-file")?.addEventListener("change", (e) => {
         if (e.target.files && e.target.files[0]) importSyncPackageFile(e.target.files[0]);
+      });
+
+      const showPiiMsg = (text, isErr) => {
+        const box = document.getElementById("pii-keys-status-msg");
+        if (!box) return;
+        box.style.display = "block";
+        box.style.background = isErr ? "#fee2e2" : "#dcfce7";
+        box.style.color = isErr ? "#991b1b" : "#166534";
+        box.style.border = isErr ? "1px solid #fca5a5" : "1px solid #86efac";
+        box.textContent = text;
+      };
+
+      document.getElementById("btn-toggle-pii-pass")?.addEventListener("click", () => {
+        const inp = document.getElementById("inp-pii-keys-pass");
+        if (inp) inp.type = inp.type === "password" ? "text" : "password";
+      });
+
+      document.getElementById("btn-export-pii-keys")?.addEventListener("click", async () => {
+        const inp = document.getElementById("inp-pii-keys-pass");
+        const pwd = inp ? inp.value : "";
+        try {
+          const res = await exportEncryptedPiiKeysFile(pwd);
+          if (inp) inp.value = "";
+          showPiiMsg(`✅ Fitxer xifrat descarregat amb ${res.count} pacient(s). Passa'l per canal intern segur i facilita la contrasenya a part.`, false);
+        } catch (err) {
+          showPiiMsg("❌ " + (err?.message || String(err)), true);
+          inp?.focus();
+        }
+      });
+
+      document.getElementById("btn-import-pii-keys")?.addEventListener("click", () => {
+        const inp = document.getElementById("inp-pii-keys-pass");
+        const pwd = inp ? inp.value : "";
+        if (!pwd) {
+          showPiiMsg("✏️ Escriu primer la contrasenya al quadre de dalt i torna a prémer «Importar claus xifrades».", true);
+          inp?.focus();
+          return;
+        }
+        const fileInp = document.getElementById("inp-import-pii-keys-file");
+        if (fileInp) {
+          fileInp.value = "";
+          fileInp.click();
+        }
+      });
+
+      document.getElementById("inp-import-pii-keys-file")?.addEventListener("change", async (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        const inp = document.getElementById("inp-pii-keys-pass");
+        const pwd = inp ? inp.value : "";
+        try {
+          const res = await importEncryptedPiiKeysFile(file, pwd);
+          if (inp) inp.value = "";
+          renderSyncModal();
+          showPiiMsg(`✅ Claus desxifrades i importades (${res.importedKeys} claus guardades · ${res.updatedPatients} pacients identificats a la llista).`, false);
+        } catch (err) {
+          showPiiMsg("❌ " + (err?.message || String(err)), true);
+        }
       });
     } else {
       // Pestanya Configuració Firebase (Només Admin)
@@ -1121,6 +1443,10 @@ service cloud.firestore {
     syncWithFirebaseNow,
     exportSyncPackageFile,
     importSyncPackageFile,
+    exportEncryptedPiiKeysFile,
+    importEncryptedPiiKeysFile,
+    encryptPiiKeysPayload,
+    decryptPiiKeysPayload,
     lookupOrDeduplicateByNhcOrCode,
     openSyncModal,
     scheduleBackgroundSync
