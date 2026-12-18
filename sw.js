@@ -1,14 +1,14 @@
-const CACHE_NAME = "nutricare-offline-v22";
+const CACHE_NAME = "nutricare-offline-v23";
 const ASSETS_TO_CACHE = [
   "./",
   "./index.html",
   "./foto-agent.html",
-  "./css/styles.css?v=22",
-  "./js/data.js?v=22",
-  "./js/app.js?v=22",
-  "./js/phoenix-study.js?v=22",
-  "./js/phoenix-auth.js?v=22",
-  "./js/phoenix-sync.js?v=22",
+  "./css/styles.css?v=23",
+  "./js/data.js?v=23",
+  "./js/app.js?v=23",
+  "./js/phoenix-study.js?v=23",
+  "./js/phoenix-auth.js?v=23",
+  "./js/phoenix-sync.js?v=23",
   "./manifest.json",
   "./manifest-agent.json",
   "./favicon.ico",
