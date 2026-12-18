@@ -1285,7 +1285,9 @@
         .map((p) => {
           const code = p.study?.record_id || p.studyCode || "";
           const prefix = code && !(p.name || "").includes(code) ? `[${code}] ` : "";
-          return `<option value="${p.id}" ${p.id === patient.id ? "selected" : ""}>${prefix}${p.name || "Nou Malalt"} (${p.admissionCompleted ? p.days.length + " dies" : "Valoració inicial"})</option>`;
+          const fStatus = getPatientFollowupStatus(p);
+          const statusSuffix = fStatus.isExitus ? " · ⚫ Èxitus" : fStatus.isClosed ? " · 🏁 Finalitzat" : "";
+          return `<option value="${p.id}" ${p.id === patient.id ? "selected" : ""}>${prefix}${p.name || "Nou Malalt"} (${p.admissionCompleted ? p.days.length + " dies" : "Valoració inicial"}${statusSuffix})</option>`;
         })
         .join("");
     }
@@ -1491,6 +1493,7 @@
     setVal("inp-patient-nhc", patient.nhc || "");
     setVal("inp-patient-sex", patient.sex || "");
     setVal("inp-patient-age", patient.age || "");
+    setVal("inp-patient-followup-status", getPatientFollowupStatus(patient).code);
     setVal("inp-patient-initial-loc", day.location || "UCI");
     setVal("inp-patient-diabetes", patient.diabetes ? "true" : "false");
     setVal("inp-patient-dysphagia", patient.dysphagia ? "true" : "false");
@@ -4965,6 +4968,16 @@ Respon ÚNICAMENT amb un objecte JSON vàlid amb aquest format exacte:
     bindPatientInput("inp-patient-sex", "sex", false);
     bindPatientInput("inp-patient-age", "age", true);
 
+    document.getElementById("inp-patient-followup-status")?.addEventListener("change", (e) => {
+      const p = getActivePatient();
+      const val = e.target.value || "active";
+      p.followupStatus = val;
+      p._manualFollowupActive = val === "active";
+      p.updatedAt = new Date().toISOString();
+      saveState();
+      renderAll();
+    });
+
     document.getElementById("inp-patient-initial-loc")?.addEventListener("change", (e) => {
       const p = getActivePatient();
       const d = getActiveDay(p);
@@ -6106,8 +6119,35 @@ Respon ÚNICAMENT amb un objecte JSON vàlid amb aquest format exacte:
     return Math.max(0, Math.round((t2 - t1) / 86400000));
   }
 
+  function getPatientFollowupStatus(patient) {
+    if (!patient) {
+      return { code: "active", isClosed: false, isExitus: false, label: "En seguiment actiu" };
+    }
+    const desti = String(patient.study?.desti_alta_hosp || "");
+    const hasAltaDate = Boolean(patient.study?.data_alta_hosp && String(patient.study.data_alta_hosp).trim());
+
+    let code = "active";
+    if (patient.followupStatus === "exitus") {
+      code = "exitus";
+    } else if (patient.followupStatus === "finished") {
+      code = "finished";
+    } else if (!patient._manualFollowupActive) {
+      if (desti === "4" || desti === "5") code = "exitus";
+      else if (desti === "1" || desti === "2" || desti === "3" || hasAltaDate) code = "finished";
+    }
+
+    if (code === "exitus") {
+      return { code: "exitus", isClosed: true, isExitus: true, label: "Èxitus" };
+    }
+    if (code === "finished") {
+      return { code: "finished", isClosed: true, isExitus: false, label: "Registre finalitzat / Alta" };
+    }
+    return { code: "active", isClosed: false, isExitus: false, label: "En seguiment actiu" };
+  }
+
   function evaluatePatientLabChecklist(patient) {
     const days = Array.isArray(patient.days) ? patient.days : [];
+    const followup = getPatientFollowupStatus(patient);
     const today = todayLocalIso();
     const latestDayDate = days.reduce((mx, d) => (d.date && d.date > mx ? d.date : mx), "") || today;
     const refDate = latestDayDate > today ? latestDayDate : today;
@@ -6135,12 +6175,13 @@ Respon ÚNICAMENT amb un objecte JSON vàlid amb aquest format exacte:
 
     const daysSinceLab = lastLabDate ? daysBetweenIso(lastLabDate, refDate) : null;
     const daysSinceUrine = lastUrineDate ? daysBetweenIso(lastUrineDate, refDate) : null;
-    const labPending = daysSinceLab === null || daysSinceLab >= 7;
-    const urinePending = daysSinceUrine === null || daysSinceUrine >= 7;
-    const anyPending = labPending || urinePending;
+    const labPending = followup.isClosed ? false : daysSinceLab === null || daysSinceLab >= 7;
+    const urinePending = followup.isClosed ? false : daysSinceUrine === null || daysSinceUrine >= 7;
+    const anyPending = !followup.isClosed && (labPending || urinePending);
 
     return {
       patient,
+      followup,
       totalDays: days.length,
       lastLabDate,
       lastLabDayNum,
@@ -6183,9 +6224,17 @@ Respon ÚNICAMENT amb un objecte JSON vàlid amb aquest format exacte:
       .filter((p) => p.name || p.sex || p.age || p.nhcHash)
       .map(evaluatePatientLabChecklist);
 
-    const pendingList = allEval.filter((x) => x.anyPending);
-    const okList = allEval.filter((x) => !x.anyPending);
-    const shown = checklistFilter === "pending" ? pendingList : checklistFilter === "ok" ? okList : allEval;
+    const pendingList = allEval.filter((x) => !x.followup.isClosed && x.anyPending);
+    const okList = allEval.filter((x) => !x.followup.isClosed && !x.anyPending);
+    const closedList = allEval.filter((x) => x.followup.isClosed);
+    const shown =
+      checklistFilter === "pending"
+        ? pendingList
+        : checklistFilter === "ok"
+        ? okList
+        : checklistFilter === "closed"
+        ? closedList
+        : allEval;
 
     const fmtDateShort = (iso) => (iso && iso.length >= 10 ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : "—");
     const vOrEmpty = (x) => (x === null || x === undefined ? "" : x);
@@ -6194,16 +6243,17 @@ Respon ÚNICAMENT amb un objecte JSON vàlid amb aquest format exacte:
       <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:12px;">
         <div style="display:flex; gap:6px; flex-wrap:wrap;">
           <button type="button" class="btn btn-sm ${checklistFilter === "pending" ? "btn-primary" : "btn-outline"} chk-filter-btn" data-chk-filter="pending">⚠️ Pendents (${pendingList.length})</button>
-          <button type="button" class="btn btn-sm ${checklistFilter === "all" ? "btn-primary" : "btn-outline"} chk-filter-btn" data-chk-filter="all">📋 Tots els pacients (${allEval.length})</button>
           <button type="button" class="btn btn-sm ${checklistFilter === "ok" ? "btn-primary" : "btn-outline"} chk-filter-btn" data-chk-filter="ok">✅ Al dia (${okList.length})</button>
+          <button type="button" class="btn btn-sm ${checklistFilter === "closed" ? "btn-primary" : "btn-outline"} chk-filter-btn" data-chk-filter="closed">🏁 Finalitzats / Èxitus (${closedList.length})</button>
+          <button type="button" class="btn btn-sm ${checklistFilter === "all" ? "btn-primary" : "btn-outline"} chk-filter-btn" data-chk-filter="all">📋 Tots (${allEval.length})</button>
         </div>
-        <span style="font-size:11.5px; color:var(--text-muted); font-weight:600;">Control setmanal (&lt; 7 dies): analítica nutricional i urea orina 24h</span>
+        <span style="font-size:11.5px; color:var(--text-muted); font-weight:600;">Control setmanal (&lt; 7 dies) només en pacients actius</span>
       </div>
 
       ${
         shown.length === 0
           ? `<div style="padding:20px; text-align:center; background:#fff; border:1px solid var(--border); border-radius:10px; color:#15803d; font-weight:700;">
-               ${checklistFilter === "pending" ? "🎉 Tots els pacients tenen l'analítica nutricional i l'orina de 24h al dia!" : "Cap pacient en aquesta vista."}
+               ${checklistFilter === "pending" ? "🎉 Tots els pacients actius tenen l'analítica nutricional i l'orina de 24h al dia!" : "Cap pacient en aquesta vista."}
              </div>`
           : shown
               .map((ev) => {
@@ -6216,14 +6266,32 @@ Respon ÚNICAMENT amb un objecte JSON vàlid amb aquest format exacte:
                     : Math.max(0, days.length - 1);
                 const selDay = days[defaultDayIdx] || days[0];
                 const isExpanded = checklistExpandedPatId === p.id;
+                const isClosed = ev.followup.isClosed;
 
-                const labBadge = ev.labPending
-                  ? `<span class="badge badge-danger">⚠️ Analítica nutricional: ${ev.lastLabDate ? `fa ${ev.daysSinceLab} dies (${fmtDateShort(ev.lastLabDate)})` : "CAP REGISTRADA"}</span>`
-                  : `<span class="badge badge-success">✅ Analítica: fa ${ev.daysSinceLab}d (${fmtDateShort(ev.lastLabDate)})</span>`;
-
-                const urineBadge = ev.urinePending
-                  ? `<span class="badge badge-danger">⚠️ Orina 24h: ${ev.lastUrineDate ? `fa ${ev.daysSinceUrine} dies (${fmtDateShort(ev.lastUrineDate)})` : "CAP REGISTRADA"}</span>`
-                  : `<span class="badge badge-success">✅ Orina 24h: fa ${ev.daysSinceUrine}d (${fmtDateShort(ev.lastUrineDate)})</span>`;
+                const statusBadgesHtml = isClosed
+                  ? `
+                    <span class="badge" style="background:${ev.followup.isExitus ? "#1e293b" : "#475569"}; color:#fff;">
+                      ${ev.followup.isExitus ? "⚫ Èxitus · Sense analítiques pendents" : "🏁 Registre finalitzat / Alta · Sense pendents"}
+                    </span>
+                    <span class="badge" style="background:#f1f5f9; color:#475569;">
+                      Analítica: ${ev.lastLabDate ? fmtDateShort(ev.lastLabDate) : "Sense registre"}
+                    </span>
+                    <span class="badge" style="background:#f1f5f9; color:#475569;">
+                      Orina 24h: ${ev.lastUrineDate ? fmtDateShort(ev.lastUrineDate) : "Sense registre"}
+                    </span>
+                  `
+                  : `
+                    ${
+                      ev.labPending
+                        ? `<span class="badge badge-danger">⚠️ Analítica nutricional: ${ev.lastLabDate ? `fa ${ev.daysSinceLab} dies (${fmtDateShort(ev.lastLabDate)})` : "CAP REGISTRADA"}</span>`
+                        : `<span class="badge badge-success">✅ Analítica: fa ${ev.daysSinceLab}d (${fmtDateShort(ev.lastLabDate)})</span>`
+                    }
+                    ${
+                      ev.urinePending
+                        ? `<span class="badge badge-danger">⚠️ Orina 24h: ${ev.lastUrineDate ? `fa ${ev.daysSinceUrine} dies (${fmtDateShort(ev.lastUrineDate)})` : "CAP REGISTRADA"}</span>`
+                        : `<span class="badge badge-success">✅ Orina 24h: fa ${ev.daysSinceUrine}d (${fmtDateShort(ev.lastUrineDate)})</span>`
+                    }
+                  `;
 
                 const inlineFormHtml =
                   isExpanded && selDay
@@ -6261,7 +6329,7 @@ Respon ÚNICAMENT amb un objecte JSON vàlid amb aquest format exacte:
                     : "";
 
                 return `
-                  <div style="background:#fff; border:1.5px solid ${ev.anyPending ? "#fca5a5" : "#86efac"}; border-radius:10px; padding:12px; margin-bottom:10px;">
+                  <div style="background:${isClosed ? "#f8fafc" : "#fff"}; border:1.5px solid ${isClosed ? "#cbd5e1" : ev.anyPending ? "#fca5a5" : "#86efac"}; border-radius:10px; padding:12px; margin-bottom:10px;">
                     <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:8px;">
                       <div>
                         <div style="font-weight:800; font-size:14px; color:#0f172a;">
@@ -6270,14 +6338,24 @@ Respon ÚNICAMENT amb un objecte JSON vàlid amb aquest format exacte:
                           <span style="font-size:11.5px; color:var(--text-muted); font-weight:600; margin-left:6px;">(${ev.totalDays} dies registrats)</span>
                         </div>
                         <div style="display:flex; flex-wrap:wrap; gap:6px; margin-top:6px;">
-                          ${labBadge}
-                          ${urineBadge}
+                          ${statusBadgesHtml}
                         </div>
                       </div>
-                      <label style="display:inline-flex; align-items:center; gap:5px; font-size:11.5px; font-weight:700; color:#475569; cursor:pointer; background:#f8fafc; padding:4px 8px; border-radius:6px; border:1px solid #cbd5e1;">
-                        <input type="checkbox" class="chk-requested-toggle" data-pat-id="${p.id}" ${p.labChecklistRequested ? "checked" : ""}>
-                        📌 Sol·licitada / revisada
-                      </label>
+                      <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                        <select class="form-control form-control-sm chk-followup-select" data-pat-id="${p.id}" style="width:auto; font-size:11.5px; font-weight:700; padding:3px 6px;" title="Estat del seguiment del pacient">
+                          <option value="active" ${ev.followup.code === "active" ? "selected" : ""}>🟢 Actiu</option>
+                          <option value="finished" ${ev.followup.code === "finished" ? "selected" : ""}>🏁 Finalitzat / Alta</option>
+                          <option value="exitus" ${ev.followup.code === "exitus" ? "selected" : ""}>⚫ Èxitus</option>
+                        </select>
+                        ${
+                          !isClosed
+                            ? `<label style="display:inline-flex; align-items:center; gap:5px; font-size:11.5px; font-weight:700; color:#475569; cursor:pointer; background:#f8fafc; padding:4px 8px; border-radius:6px; border:1px solid #cbd5e1;">
+                                 <input type="checkbox" class="chk-requested-toggle" data-pat-id="${p.id}" ${p.labChecklistRequested ? "checked" : ""}>
+                                 📌 Sol·licitada
+                               </label>`
+                            : ""
+                        }
+                      </div>
                     </div>
 
                     <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-top:10px; padding-top:8px; border-top:1px dashed #e2e8f0;">
@@ -6309,6 +6387,22 @@ Respon ÚNICAMENT amb un objecte JSON vàlid amb aquest format exacte:
       b.addEventListener("click", () => {
         checklistFilter = b.getAttribute("data-chk-filter") || "pending";
         renderLabChecklistModal();
+      });
+    });
+
+    body.querySelectorAll(".chk-followup-select").forEach((sel) => {
+      sel.addEventListener("change", () => {
+        const pid = sel.getAttribute("data-pat-id");
+        const pat = state.patients.find((x) => x.id === pid);
+        if (pat) {
+          const val = sel.value || "active";
+          pat.followupStatus = val;
+          pat._manualFollowupActive = val === "active";
+          pat.updatedAt = new Date().toISOString();
+          saveState();
+          renderAll();
+          renderLabChecklistModal();
+        }
       });
     });
 
@@ -6710,7 +6804,8 @@ Respon ÚNICAMENT amb un objecte JSON vàlid amb aquest format exacte:
     goToScreen,
     createPreviousDay,
     exportPatientToRedcapCsv,
-    openLabChecklistModal
+    openLabChecklistModal,
+    getPatientFollowupStatus
   };
 
   document.addEventListener("DOMContentLoaded", () => {
